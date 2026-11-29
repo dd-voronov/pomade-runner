@@ -7,7 +7,7 @@
 // - **The state folder** — `<userData>/app-state/pomade-runner/` of the Pomade that hosts Runner:
 //   what describes this Mac's processes — the control socket, the keeper's state and its session
 //   records, the output a live run or a service is writing, service crash counts, Pomade's projects
-//   as last heard, the console login the scheduler last acted on.
+//   as last heard, the login session the scheduler last acted on.
 //
 // A run's output log is written in the state folder while the run goes (`liveOutputLogPath`) and
 // kept in the records folder once it ended (`keptOutputLogPath`); a record names it by job and run
@@ -98,7 +98,7 @@ export function pomadeStartedRecordPath(state: StateFolder): string {
   return join(state, "pomade-started.json");
 }
 
-/** The Mac's console login the scheduler last acted on (`src/scheduler/console-login.ts`). */
+/** The Mac's login session the scheduler last acted on (`src/scheduler/login-session.ts`). */
 export function loginRecordPath(state: StateFolder): string {
   return join(state, "login.json");
 }

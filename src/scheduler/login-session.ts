@@ -1,11 +1,12 @@
 // The Mac login (docs/ARCHITECTURE.md "Firing hooks", **Mac login**): a scheduler start is a login when
-// the Mac's console login is another than the one the scheduler last acted on. The keeper does not
-// tell it — it outlives a log-out — so the console login is read from macOS: its `loginwindow`
+// the Mac's login session is another than the one the scheduler last acted on. The keeper does not
+// tell it — it outlives a log-out — so the login session is read from macOS: its `loginwindow`
 // process of this user, the console session's leader. macOS starts a new one at every log-out and
 // at startup, and it lives as long as the session: the same through a scheduler restart, an update
-// of Runner, sleep and fast user switching. Its pid and start time name the console login; the
+// of Runner, sleep and fast user switching. Its pid and start time name the login session; the
 // time tells apart two boots that gave it the same pid. The login acted on is kept in `login.json`
-// in Runner's state folder.
+// in Runner's state folder as `session`; a record of an earlier Runner names it `console`, and is read
+// the same.
 
 import { execFile } from "node:child_process";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -15,17 +16,17 @@ import { promisify } from "node:util";
 import { loginRecordPath, type Env, type StateFolder } from "../locations";
 import type { Log } from "./log";
 
-/** A console login to use in place of the Mac's: the test seam for a login, which no test can make. */
-export const CONSOLE_LOGIN_ENV = "POMADE_RUNNER_CONSOLE_LOGIN";
+/** A login session to use in place of the Mac's: the test seam for a login, which no test can make. */
+export const LOGIN_SESSION_ENV = "POMADE_RUNNER_LOGIN_SESSION";
 
-/** The Mac's console login now: its name · it cannot be told, and why. */
-export type ConsoleLogin = { status: "known"; login: string } | { status: "unknown"; why: string };
+/** The Mac's login session now: its name · it cannot be told, and why. */
+export type LoginSession = { status: "known"; login: string } | { status: "unknown"; why: string };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** A line of `ps -ax -o pid=,uid=,lstart=,comm=` in the C locale. */
 const PS_LINE = /^\s*(\d+)\s+(\d+)\s+\w{3}\s+(\w{3})\s+(\d{1,2})\s+(\d{1,2}):(\d\d):(\d\d)\s+(\d{4})\s+(.+?)\s*$/;
 
-/** The console login of user `uid` in the output of `ps -ax -o pid=,uid=,lstart=,comm=` (C
+/** The login session of user `uid` in the output of `ps -ax -o pid=,uid=,lstart=,comm=` (C
  *  locale, start times in UTC): its `loginwindow`'s pid and start time;
  *  `null` when the user has none. Should there be more than one, the latest started. */
 export function loginwindowOf(ps: string, uid: number): string | null {
@@ -46,10 +47,10 @@ export function loginwindowOf(ps: string, uid: number): string | null {
 const run = promisify(execFile);
 const PS_TIMEOUT_MS = 5_000;
 
-/** The Mac's console login now: `POMADE_RUNNER_CONSOLE_LOGIN` when set, else this user's
+/** The Mac's login session now: `POMADE_RUNNER_LOGIN_SESSION` when set, else this user's
  *  `loginwindow` as `ps` lists it. */
-export async function consoleLoginOf(env: Env, uid: number = process.getuid?.() ?? -1): Promise<ConsoleLogin> {
-  const given = env[CONSOLE_LOGIN_ENV];
+export async function loginSessionOf(env: Env, uid: number = process.getuid?.() ?? -1): Promise<LoginSession> {
+  const given = env[LOGIN_SESSION_ENV];
   if (given !== undefined && given !== "") return { status: "known", login: given };
   try {
     const { stdout } = await run("/bin/ps", ["-ax", "-o", "pid=,uid=,lstart=,comm="], { env: { ...env, LC_ALL: "C", TZ: "UTC" }, timeout: PS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
@@ -60,7 +61,7 @@ export async function consoleLoginOf(env: Env, uid: number = process.getuid?.() 
   }
 }
 
-/** The console login the scheduler last acted on, kept in `login.json`. */
+/** The login session the scheduler last acted on, kept in `login.json`. */
 export interface LoginRecord {
   /** `null` when none is kept, or the record cannot be read. */
   last(): Promise<string | null>;
@@ -74,7 +75,8 @@ export function loginRecord(state: StateFolder, log: Log): LoginRecord {
     async last() {
       try {
         const data: unknown = JSON.parse(await readFile(file, "utf8"));
-        const login = typeof data === "object" && data !== null ? (data as Record<string, unknown>).console : null;
+        const record = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
+        const login = record.session ?? record.console;
         return typeof login === "string" ? login : null;
       } catch {
         return null;
@@ -83,7 +85,7 @@ export function loginRecord(state: StateFolder, log: Log): LoginRecord {
     async acted(login) {
       try {
         await mkdir(dirname(file), { recursive: true });
-        await writeFile(`${file}.tmp`, `${JSON.stringify({ console: login }, null, 2)}\n`);
+        await writeFile(`${file}.tmp`, `${JSON.stringify({ session: login }, null, 2)}\n`);
         await rename(`${file}.tmp`, file);
       } catch (err) {
         log(`login: cannot write ${file}: ${err instanceof Error ? err.message : String(err)}`);
@@ -92,7 +94,7 @@ export function loginRecord(state: StateFolder, log: Log): LoginRecord {
   };
 }
 
-/** Whether a scheduler start is a login, its log line, and the console login to keep as acted on
+/** Whether a scheduler start is a login, its log line, and the login session to keep as acted on
  *  (`null`: keep the record as it is). */
 export interface StartDecision {
   login: boolean;
@@ -103,17 +105,17 @@ export interface StartDecision {
 const LOGIN = "the staged start begins; the login hooks run after the warm-up";
 const NO_LOGIN = "no login: no warm-up, no login hooks";
 
-/** A start is a login when the console login is another than the one last acted on. With none
- *  kept — the first start after Runner is installed or updated to keep one — or a console login
+/** A start is a login when the login session is another than the one last acted on. With none
+ *  kept — the first start after Runner is installed or updated to keep one — or a login session
  *  that cannot be told, it is a login when the scheduler had to start the keeper (`startedKeeper`):
  *  an install starts it, an update finds it running. */
-export function decideStart(current: ConsoleLogin, last: string | null, startedKeeper: boolean): StartDecision {
+export function decideStart(current: LoginSession, last: string | null, startedKeeper: boolean): StartDecision {
   if (current.status === "known" && last !== null) {
     return current.login === last
-      ? { login: false, line: `start: the same console login (${current.login}) — ${NO_LOGIN}`, record: null }
-      : { login: true, line: `login: a new console login (${current.login}) — ${LOGIN}`, record: current.login };
+      ? { login: false, line: `start: the same login session (${current.login}) — ${NO_LOGIN}`, record: null }
+      : { login: true, line: `login: a new login session (${current.login}) — ${LOGIN}`, record: current.login };
   }
-  const why = current.status === "known" ? "no console login acted on yet" : `the console login cannot be told (${current.why})`;
+  const why = current.status === "known" ? "no login session acted on yet" : `the login session cannot be told (${current.why})`;
   const record = current.status === "known" ? current.login : null;
   return startedKeeper
     ? { login: true, line: `login: ${why}, and no keeper was running — ${LOGIN}`, record }

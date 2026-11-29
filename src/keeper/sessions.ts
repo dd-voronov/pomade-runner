@@ -75,8 +75,8 @@ export interface Sessions {
   followed(): boolean;
   /** Whether this scheduler found no keeper running and started it before it first connected —
    *  Runner was just installed, or the keeper ended (a Mac restart, a crash). `false` when a keeper
-   *  was running and before the first connection. A login is told without it, by the console
-   *  login, as long as one is kept (`src/scheduler/console-login.ts`). */
+   *  was running and before the first connection. A login is told without it, by the login
+   *  session, as long as one is kept (`src/scheduler/login-session.ts`). */
   startedKeeper(): boolean;
   report(): SessionsReport;
   /** Make sure the keeper runs and the connection to it is up, and follow its sessions; reports

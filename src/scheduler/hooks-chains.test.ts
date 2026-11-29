@@ -65,7 +65,7 @@ describe("hooks and chains", () => {
       jobs: () => snapshot,
       settings: () => settings,
       servicesSettled: () => settled,
-      consoleLogin: logins.current,
+      loginSession: logins.current,
       logins,
       clock: { now: () => now },
       log: (line) => lines.push(line),
@@ -407,13 +407,13 @@ describe("hooks and chains", () => {
       expect(spawned()).toEqual(["mount hook", "mount hook"]);
     });
 
-    it("a start at the same console login — an update, a crash-restart of the scheduler — is no login: no login hooks, and caught-up runs need no warm-up", async () => {
+    it("a start at the same login session — an update, a crash-restart of the scheduler — is no login: no login hooks, and caught-up runs need no warm-up", async () => {
       await settle();
       files = { ...files, "report.md": script("Report", `schedule:\n  daily: { at: 13:30 }\n${free}`) };
       load();
       logins.loggedIn = false;
       await restart("2026-11-18T14:00:00");
-      expect(lines).toContain(`start: the same console login (${logins.recorded ?? ""}) — no login: no warm-up, no login hooks`);
+      expect(lines).toContain(`start: the same login session (${logins.recorded ?? ""}) — no login: no warm-up, no login hooks`);
       // The services' supervision asks the same decision: their start is Runner's own, not a Mac startup's.
       expect(await runs.startIsLogin()).toBe(false);
       expect(going("mount")).toEqual([]);
@@ -423,15 +423,15 @@ describe("hooks and chains", () => {
       expect(spawned()).toEqual(["mount hook", "report caught-up"]);
     });
 
-    it("a start at a new console login is a login although the keeper outlived the log-out: the login hooks fire once, after the warm-up, and the login is kept", async () => {
+    it("a start at a new login session is a login although the keeper outlived the log-out: the login hooks fire once, after the warm-up, and the login is kept", async () => {
       await settle();
       sessions.keeperStarted = false;
       await restart("2026-11-18T14:00:00");
-      expect(lines).toContain("login: a new console login (console 3) — the staged start begins; the login hooks run after the warm-up");
+      expect(lines).toContain("login: a new login session (session 3) — the staged start begins; the login hooks run after the warm-up");
       expect(await runs.startIsLogin()).toBe(true);
-      expect(lines.filter((line) => line.startsWith("login: a new console login (console 3)"))).toHaveLength(1);
+      expect(lines.filter((line) => line.startsWith("login: a new login session (session 3)"))).toHaveLength(1);
       expect(going("mount")[0]?.waits).toEqual({ kind: "warm-up", until: ms("2026-11-18T14:02:00") });
-      expect(logins.recorded).toBe("console 3");
+      expect(logins.recorded).toBe("session 3");
       await awake("2026-11-18T14:02:00");
       expect(spawned()).toEqual(["mount hook", "mount hook"]);
       await end("mount");
@@ -442,42 +442,42 @@ describe("hooks and chains", () => {
       expect(spawned()).toEqual(["mount hook", "mount hook"]);
     });
 
-    it("a start at the same console login is no login although the scheduler had to start the keeper", async () => {
+    it("a start at the same login session is no login although the scheduler had to start the keeper", async () => {
       await settle();
       logins.loggedIn = false;
       await restart("2026-11-18T14:00:00");
-      expect(lines.at(-1)).toMatch(/^start: the same console login \(console 2\) — no login/);
+      expect(lines.at(-1)).toMatch(/^start: the same login session \(session 2\) — no login/);
       await awake("2026-11-18T14:10:00", 60_000);
       expect(spawned()).toEqual(["mount hook"]);
     });
 
-    it("with no console login kept — the first start after the update to Runner that keeps one — a start that finds the keeper running is no login, and keeps the console login", async () => {
+    it("with no login session kept — the first start after the update to Runner that keeps one — a start that finds the keeper running is no login, and keeps the login session", async () => {
       await settle();
       logins.recorded = null;
       sessions.keeperStarted = false;
       await restart("2026-11-18T14:00:00");
-      expect(lines).toContain("start: no console login acted on yet, and the keeper was running — no login: no warm-up, no login hooks");
-      expect(logins.recorded).toBe("console 3");
+      expect(lines).toContain("start: no login session acted on yet, and the keeper was running — no login: no warm-up, no login hooks");
+      expect(logins.recorded).toBe("session 3");
       await awake("2026-11-18T14:10:00", 60_000);
       expect(spawned()).toEqual(["mount hook"]);
-      // The next console login is a login.
+      // The next login session is a login.
       await restart("2026-11-18T15:00:00");
       await awake("2026-11-18T15:02:00");
       expect(spawned()).toEqual(["mount hook", "mount hook"]);
     });
 
-    it("a console login that cannot be told leaves it to the keeper, and keeps the one acted on", async () => {
+    it("a login session that cannot be told leaves it to the keeper, and keeps the one acted on", async () => {
       await settle();
       logins.current = () => Promise.resolve({ status: "unknown", why: "no loginwindow of this user runs" });
       sessions.keeperStarted = false;
       await restart("2026-11-18T14:00:00");
-      expect(lines).toContain("start: the console login cannot be told (no loginwindow of this user runs), and the keeper was running — no login: no warm-up, no login hooks");
+      expect(lines).toContain("start: the login session cannot be told (no loginwindow of this user runs), and the keeper was running — no login: no warm-up, no login hooks");
       sessions.keeperStarted = true;
       await restart("2026-11-18T15:00:00");
-      expect(lines).toContain("login: the console login cannot be told (no loginwindow of this user runs), and no keeper was running — the staged start begins; the login hooks run after the warm-up");
+      expect(lines).toContain("login: the login session cannot be told (no loginwindow of this user runs), and no keeper was running — the staged start begins; the login hooks run after the warm-up");
       await awake("2026-11-18T15:02:00");
       expect(spawned()).toEqual(["mount hook", "mount hook"]);
-      expect(logins.recorded).toBe("console 2");
+      expect(logins.recorded).toBe("session 2");
     });
 
     it("decides only once the keeper is followed, and once per start", async () => {

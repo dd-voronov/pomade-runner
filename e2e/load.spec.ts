@@ -7,7 +7,7 @@
 // Sleep is simulated the way the scheduler detects it: the scheduler process is stopped (SIGSTOP)
 // while its clock runs on, so its next tick comes long after the previous one — the gap a Mac's
 // sleep leaves. Power-off is the scheduler killed with its keeper (`restartMac`) and started again
-// later on its clock, at a new console login: a login. The clock runs 60 times as fast: a
+// later on its clock, at a new login session: a login. The clock runs 60 times as fast: a
 // second is a minute, so a test machine stalled for over a second looks like one more wake (a tick
 // gap over a minute is one). The specs therefore read the log up to the run they ask about.
 

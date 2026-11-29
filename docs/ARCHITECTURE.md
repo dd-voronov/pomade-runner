@@ -406,7 +406,7 @@ Runner writes in two folders, both named only in `src/locations.ts`, each with i
   end.
 - **The state folder**, `<userData>/app-state/pomade-runner/` of the Pomade that hosts Runner: what
   describes this Mac's processes — the control socket, the keeper, the output being written, crash
-  counts, Pomade's projects as last heard, the console login last acted on.
+  counts, Pomade's projects as last heard, the login session last acted on.
 
 | What | Where |
 |---|---|
@@ -426,7 +426,7 @@ Runner writes in two folders, both named only in `src/locations.ts`, each with i
 | Service supervision on this Mac (crash counts, a restart due, a service given up on, the last start's problem) | `<userData>/app-state/pomade-runner/services.json` |
 | Pomade's projects as last heard (for `POMADE_PROJECT_PATH`, and to tell a project moved) | `<userData>/app-state/pomade-runner/projects.json` |
 | The Pomade start each workspace's Pomade started hooks fired for, and the projects opened in it | `<userData>/app-state/pomade-runner/pomade-started.json` |
-| The console login the scheduler last acted on (a Mac login is a start at another) | `<userData>/app-state/pomade-runner/login.json` |
+| The login session the scheduler last acted on (a Mac login is a start at another) | `<userData>/app-state/pomade-runner/login.json` |
 | Where this Mac put the agent skill's copy last | `<userData>/app-state/pomade-runner/skill.json` |
 | The keeper's own state (session records, exit statuses, `keeper.log`) and its stdout and stderr (`keeper.out`) | `<userData>/app-state/pomade-runner/keeper/` |
 | Scheduler log (its stdout and stderr) | `<userData>/app-logs/pomade-runner/backend.log` |
@@ -533,22 +533,22 @@ which agents get it is the person's choice, made by hand or in the Agents app.
   filter left out takes any value. Every event comes through one firing path, `hook()`, with the
   context its runs get in their environment and the name of its project, which the run's cause
   keeps.
-- **Mac login** is a scheduler start at another **console login** than the one the scheduler last
-  acted on (`src/scheduler/console-login.ts`). The console login is the Mac's own GUI session of
+- **Mac login** is a scheduler start at another **login session** than the one the scheduler last
+  acted on (`src/scheduler/login-session.ts`). The login session is the Mac's own GUI session of
   the user, named by its `loginwindow` process — the session's leader, the process macOS records
-  in `utmpx` as the console login and that creates the user's launchd GUI domain: its pid and
+  in `utmpx` on the line `console` and that creates the user's launchd GUI domain: its pid and
   start time, read with `ps` (no permission needed). macOS starts a new one at every log-out and at
   startup, and it lives as long as the session. So a log-out and log-in and a Mac restart are each a
   login, whether or not the keeper outlived them (the keeper is a detached process and survives a
   log-out); an update of Runner, a restart of the scheduler after a crash, sleep and fast user
-  switching away and back are none. The console login acted on is kept in `login.json` in the state
+  switching away and back are none. The login session acted on is kept in `login.json` in the state
   folder, written once a login's hooks fired (at once at a start that is no login). With none kept —
-  the first start after Runner is installed, or updated to a Runner that keeps it — or a console
-  login that cannot be told, the keeper decides: a start that had to start the keeper
+  the first start after Runner is installed, or updated to a Runner that keeps it — or a login
+  session that cannot be told, the keeper decides: a start that had to start the keeper
   (`startedKeeper` in `src/keeper/sessions.ts`) is a login, one that found it running is none; so an
   install is a login and an update is not. The decision is made once per scheduler, when it first
-  follows the keeper, and said in the log (`login: a new console login (loginwindow 76407, since
-  2026-11-25T12:46:11.000Z) — …`, `start: the same console login (…) — no login …`); a login fires
+  follows the keeper, and said in the log (`login: a new login session (loginwindow 76407, since
+  2026-11-25T12:46:11.000Z) — …`, `start: the same login session (…) — no login …`); a login fires
   the login hooks once, in a known workspace, and the services' supervision asks the same decision
   for the cause of the services its first look starts (`login` or `runner-started`, "Service
   events"). The keeper that outlived a log-out is kept: its services and runs go on.
@@ -916,7 +916,7 @@ Trigger History shows:
 | Cause (`cause`) | Trigger | When |
 |---|---|---|
 | `login` | Mac startup | a `login` service started by the scheduler's first supervision when that scheduler start is a Mac login ("Firing hooks", **Mac login**); a service that outlived a log-out keeps running and writes nothing |
-| `runner-started` | Runner started | a `login` service started by the scheduler's first supervision when that start is no Mac login — a crash-restart of the scheduler, an update of Runner, the first start after an update with the keeper running, or a console login that cannot be told while the keeper ran — and the service was not running |
+| `runner-started` | Runner started | a `login` service started by the scheduler's first supervision when that start is no Mac login — a crash-restart of the scheduler, an update of Runner, the first start after an update with the keeper running, or a login session that cannot be told while the keeper ran — and the service was not running |
 | `pomade-started` | Pomade started | a `pomade-started` service started once Pomade runs |
 | `first-open` | first open | a first-open service started at its project's first open (`detail`: the project's name) |
 | `pomade-quit` | Pomade quit | a Pomade-bound service stopped when Pomade quit, or found running while Pomade is closed |
@@ -1355,7 +1355,7 @@ The run lifecycle (`src/scheduler/runs.ts`) with what it hands to: the missed-ru
     held · Pause all", "queued · warm-up until 08:32", "queued · after the previous run", "queued ·
     opening Pomade", "queued · a fresh keeper, after the runs going".
   - Run now joins the queue too: the switch never holds it, a slot may.
-- **Staged start after login or wake.** A login — a scheduler start at a new console login
+- **Staged start after login or wake.** A login — a scheduler start at a new login session
   ("Firing hooks") — and every wake begin a staged start; a scheduler restarted within one login
   begins none, so its caught-up runs need no warm-up:
   1. the services start one by one (the supervisor's staged start, "Services"; at a wake they run
@@ -1933,8 +1933,8 @@ clock at another time, running `POMADE_RUNNER_CLOCK_RATE` times as fast (default
 schedule plays out in seconds. Unset, empty or invalid values mean the production ones. A tick
 due while the previous one still works is dropped. A wake is simulated the way it is detected:
 the scheduler process stopped (`SIGSTOP`) while its clock runs on, then continued — its next tick
-comes after a gap. A login is simulated the way it is detected too: `POMADE_RUNNER_CONSOLE_LOGIN`
-names the console login in place of the Mac's; the scheduler stopped, that value changed — the
+comes after a gap. A login is simulated the way it is detected too: `POMADE_RUNNER_LOGIN_SESSION`
+names the login session in place of the Mac's; the scheduler stopped, that value changed — the
 keeper kept, as at a log-out, or stopped too, as at a Mac restart — then the scheduler started. On a clock many times as fast a short stall of the machine is
 a gap of minutes too; the specs with caught-up runs, which a wake holds for the warm-up, run their
 clock at most 60 times as fast.

@@ -53,11 +53,11 @@ export interface RunnerWorld {
   running(id: string, not?: RunnerSession): Promise<RunnerSession>;
   /** The program a session's shim runs (the shell running the command). */
   childOf(pid: number | null): number;
-  /** A log-out and log-in: the next scheduler to start comes at a new console login
-   *  (`POMADE_RUNNER_CONSOLE_LOGIN`). The keeper outlives it, as on macOS. Stop the schedulers first. */
+  /** A log-out and log-in: the next scheduler to start comes at a new login session
+   *  (`POMADE_RUNNER_LOGIN_SESSION`). The keeper outlives it, as on macOS. Stop the schedulers first. */
   logOut(): void;
   /** A Mac restart: the keeper ends, with what it runs, and the next scheduler to start comes at a
-   *  new console login. Stop the schedulers first. */
+   *  new login session. Stop the schedulers first. */
   restartMac(): Promise<void>;
   dispose(): Promise<void>;
 }
@@ -91,8 +91,8 @@ export async function createRunnerWorld(): Promise<RunnerWorld> {
     SHELL: "/bin/sh",
   });
   const started: SchedulerProcess[] = [];
-  /** The console login the next scheduler starts at. */
-  let consoleLogin = 1;
+  /** The login session the next scheduler starts at. */
+  let loginSession = 1;
   /** Processes the keeper ran: killed in teardown should one outlive its keeper. */
   const pids: number[] = [];
 
@@ -112,7 +112,7 @@ export async function createRunnerWorld(): Promise<RunnerWorld> {
     jobs,
     env,
     startScheduler(extra = {}) {
-      const scheduler = startSchedulerProcess(process.execPath, join(build, manifest.backend.entry), { ...env, POMADE_RUNNER_CONSOLE_LOGIN: `console ${consoleLogin}`, ...extra, POMADE_CLIENT: "backend" });
+      const scheduler = startSchedulerProcess(process.execPath, join(build, manifest.backend.entry), { ...env, POMADE_RUNNER_LOGIN_SESSION: `session ${loginSession}`, ...extra, POMADE_CLIENT: "backend" });
       started.push(scheduler);
       return scheduler;
     },
@@ -152,11 +152,11 @@ export async function createRunnerWorld(): Promise<RunnerWorld> {
       return child;
     },
     logOut() {
-      consoleLogin += 1;
+      loginSession += 1;
     },
     async restartMac() {
       await stopKeeper(keeperSocket, pids.splice(0));
-      consoleLogin += 1;
+      loginSession += 1;
     },
     async dispose() {
       for (const scheduler of started.splice(0)) await scheduler.kill();

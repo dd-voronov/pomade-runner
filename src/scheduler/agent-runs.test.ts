@@ -95,7 +95,7 @@ describe("agent runs", () => {
       jobs: () => snapshot,
       settings: () => settings,
       servicesSettled: () => true,
-      consoleLogin: logins.current,
+      loginSession: logins.current,
       logins,
       clock: { now: () => now },
       log: (line) => lines.push(line),

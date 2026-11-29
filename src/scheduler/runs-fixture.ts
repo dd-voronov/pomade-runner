@@ -14,7 +14,7 @@ import type { KeychainCheck } from "../keeper/keychain";
 import type { SessionCommand, Sessions, StopReason } from "../keeper/sessions";
 import { liveOutputLogPath, stateFolderOf } from "../locations";
 import type { SwitchState } from "./model";
-import type { ConsoleLogin, LoginRecord } from "./console-login";
+import type { LoginSession, LoginRecord } from "./login-session";
 import type { RunsRecords, RunsStore } from "./runs";
 import type { SwitchStore } from "./switch";
 
@@ -129,17 +129,17 @@ export class FakeSessions implements Sessions {
   }
 }
 
-/** The Mac's console login as a test plays it, and the one the scheduler last acted on, kept in
+/** The Mac's login session as a test plays it, and the one the scheduler last acted on, kept in
  *  memory as `login.json` keeps it. */
 export class FakeLogins implements LoginRecord {
-  /** Whether each scheduler start comes at a new console login; `false`: at the one before. */
+  /** Whether each scheduler start comes at a new login session; `false`: at the one before. */
   loggedIn = true;
   recorded: string | null = null;
   private count = 0;
 
-  current = (): Promise<ConsoleLogin> => {
+  current = (): Promise<LoginSession> => {
     if (this.loggedIn || this.count === 0) this.count += 1;
-    return Promise.resolve({ status: "known", login: `console ${this.count}` });
+    return Promise.resolve({ status: "known", login: `session ${this.count}` });
   };
 
   last = (): Promise<string | null> => Promise.resolve(this.recorded);

@@ -58,7 +58,7 @@ describe("runs", () => {
       jobs: () => snapshot,
       settings: () => DEFAULT_SETTINGS,
       servicesSettled: () => true,
-      consoleLogin: logins.current,
+      loginSession: logins.current,
       logins,
       clock: { now: () => now },
       log: (line) => lines.push(line),

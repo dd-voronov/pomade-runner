@@ -54,8 +54,8 @@ keep true.
   (`HISTORY_MISSED_ROUTE`, `integrations/runner-api.ts`) opens History with Skipped & missed on; the
   count under the switch links to it.
 - **Hooks** — one firing path, `hook()` in `runs.ts`, for every event; `hooks.ts` says which jobs an event
-  fires and what environment its runs get. Events: Mac login (a scheduler start at another console login than the one last acted on,
-  `console-login.ts`), Pomade started, first open of a project, project opened (every open), project created,
+  fires and what environment its runs get. Events: Mac login (a scheduler start at another login session than the one last acted on,
+  `login-session.ts`), Pomade started, first open of a project, project opened (every open), project created,
   agent session finished, session status changed. Hooks have no missed-run policy: a run the switch held runs late. The projects
   opened since Pomade started are kept with the start (`integrations/pomade-start.ts`): a first open
   fires once per Pomade start, a restarted scheduler too, while project opened fires at every open;
@@ -68,10 +68,10 @@ keep true.
   bound service and clears their stopped-by-you, failed and crash-count records. A scheduler started
   while Pomade is closed stops the bound services it finds running. Start is refused for a bound
   service while Pomade is closed (`NOT_WITH_POMADE`).
-- **Mac login** (`console-login.ts`, decided in `runs.ts` `decideStart`, once per scheduler when it
-  first follows the keeper) — a start is a login when the Mac's console login differs from the one in
-  `login.json` (state folder). The console login is the user's `loginwindow` process, its pid and start
-  time, read with `ps` (`loginwindowOf`, `consoleLoginOf`; `POMADE_RUNNER_CONSOLE_LOGIN` replaces it in
+- **Mac login** (`login-session.ts`, decided in `runs.ts` `decideStart`, once per scheduler when it
+  first follows the keeper) — a start is a login when the Mac's login session differs from the one in
+  `login.json` (state folder). The login session is the user's `loginwindow` process, its pid and start
+  time, read with `ps` (`loginwindowOf`, `loginSessionOf`; `POMADE_RUNNER_LOGIN_SESSION` replaces it in
   tests). A log-out and log-in and a Mac restart are logins whether or not the keeper outlived them; a
   scheduler restart, an update, sleep and fast user switching are none. With no login kept, or one that
   cannot be told, `sessions.startedKeeper()` decides (`decideStart`): a start that had to start the
@@ -157,7 +157,7 @@ keep true.
   them as plain text),
   `runs.json`, `switch.json`, `needs-you.json`, `services.json`, `renamed.json` in the workspace's records
   folder; sessions, projects, crash counts (and the crash window going), the Pomade start and the
-  console login acted on (`login.json`) in the machine-local state folder.
+  login session acted on (`login.json`) in the machine-local state folder.
 - **Needs you and notices** (`needs-you.ts`) — one item per failed job; items for a service that gave up
   (with why its last start failed, and whether it has a session), a missed run that waits, an agent run waiting for you (at a prompt, at a question, at the consent, at a screen Runner does not know, or one that has not started), a long run, a loop-guard pause.
 - **Settings** (`settings.ts` pure, `settings-file.ts` read each tick and written field-only).
@@ -171,7 +171,7 @@ keep true.
 | `main.ts` | the entry: reads the app key and keeper socket from the environment, runs the scheduler on the workspace Pomade records |
 | `scheduler.ts` | the wiring: the control socket, the Pomade connection and its events, the tick, the loaded jobs and settings, notices and the badge, the broker API |
 | `runs.ts` | the run lifecycle: the look, wake, overlap, the switch and its held rows (`heldRows`, `heldRuns`), the staged start and the login decision, firing hooks and chains and writing a chain's action as a service event, starting and ending sessions, time limits, long-run warnings, agent launch, waiting for you, answering a question form, an agent that works on after its exit command |
-| `console-login.ts` | the Mac's console login (`consoleLoginOf`, `loginwindowOf`), `login.json` (`loginRecord`), and whether a start is a login (`decideStart`) |
+| `login-session.ts` | the Mac's login session (`loginSessionOf`, `loginwindowOf`), `login.json` (`loginRecord`), and whether a start is a login (`decideStart`) |
 | `triggers.ts` | which of a schedule's occurrences fell since the previous look, every one counted (pure; `pomade-kit`'s engine) |
 | `missed.ts` | what a missed-run policy makes of missed occurrences, their count kept with the decision; adding two counts; Run at…'s time (Run all is in `runs.ts`: it is the person's choice, no policy's) |
 | `queue.ts` | which queued runs start now, what each other waits for (time, switch, warm-up, previous run, Pomade, a fresh keeper, slot) |
@@ -231,15 +231,15 @@ keep true.
   one is never typed into except by Runner's answer to a question form in Full autonomy.
 - A service event is written once per happening: Stop's and a chain's stop are not written again when
   the session's end is heard; a crash window is one row, whatever the restarts.
-- A start is a login only at another console login than the one last acted on (or, with none to
-  compare, when the scheduler started the keeper); the console login acted on is kept only after a
+- A start is a login only at another login session than the one last acted on (or, with none to
+  compare, when the scheduler started the keeper); the login session acted on is kept only after a
   login's hooks fired.
 - An agent's background-work question is declined, never answered with the exit: Runner never stops
   background work by its own exit command.
 
 ## Tests
 
-Unit (vitest), beside the files: `agent-runs`, `chains`, `clock`, `console-login`, `control/protocol`,
+Unit (vitest), beside the files: `agent-runs`, `chains`, `clock`, `login-session`, `control/protocol`,
 `delete`, `environment`, `git-runs`, `history`, `hooks`, `hooks-chains`, `load`, `loop-guard`, `missed`, `model`,
 `needs-you`, `project-moves`, `queue`, `read-environment`, `records-move`, `renamed`, `runs`, `scheduler`, `settings`,
 `settings-file`, `terminal-text`, `triggers`, `workspace-follow`. E2E: `background`, `runs`, `load`, `chains`, `git`,
@@ -249,7 +249,7 @@ Unit (vitest), beside the files: `agent-runs`, `chains`, `clock`, `console-login
 Environment seams of the scheduler process, for tests: `POMADE_RUNNER_TICK_MS`, `POMADE_RUNNER_CLOCK`,
 `POMADE_RUNNER_CLOCK_RATE` (`clock.ts`), `POMADE_RUNNER_QUIT_GRACE_MS` (Pomade's quit grace),
 `POMADE_RUNNER_NOT_STARTED_MS` (`agent-runs.ts`: how long an agent has to start working),
-`POMADE_RUNNER_CONSOLE_LOGIN` (`console-login.ts`: the console login in place of the Mac's — a simulated log-out is the scheduler stopped, this changed, the keeper kept or stopped, the scheduler started) and
+`POMADE_RUNNER_LOGIN_SESSION` (`login-session.ts`: the login session in place of the Mac's — a simulated log-out is the scheduler stopped, this changed, the keeper kept or stopped, the scheduler started) and
 `POMADE_RUNNER_KEYCHAIN_CHECK` (`keeper/keychain.ts`: a command line the keychain check runs in place of
 `security list-keychains` — the stand-in for a keeper that lost the keychain). The scripted fake agent's
 words (`[long]`, `[ask]`, `[no-answer]`, `[stuck]`, `[background…]`, …) are documented in the header of
@@ -263,7 +263,7 @@ words (`[long]`, `[ask]`, `[no-answer]`, `[stuck]`, `[background…]`, …) are 
 - A restarted scheduler learns that an agent's turn is done only from the next window title the agent
   sets; a session id the provider does not pre-assign (Codex) is found by folder and start time.
 - With no workspace recorded the scheduler waits and writes nothing.
-- The console login is read with `ps` as the user's `loginwindow`; when none can be read, a login is
+- The login session is read with `ps` as the user's `loginwindow`; when none can be read, a login is
   told from whether the scheduler had to start the keeper, so a log-out with the keeper surviving
   then goes unnoticed.
 - A schedule's weekdays are Mon–Fri; national holidays are not skipped.

@@ -3,15 +3,15 @@
 // (`support/runner.ts`). Every rule's edge is in the unit tests (`src/scheduler/hooks-chains.test.ts`
 // and its neighbours); these show E-005's acceptance on real processes.
 //
-// A login is a scheduler start at another console login than the one it last acted on. A
-// simulated one is the scheduler stopped, the console login changed (`POMADE_RUNNER_CONSOLE_LOGIN`)
+// A login is a scheduler start at another login session than the one it last acted on. A
+// simulated one is the scheduler stopped, the login session changed (`POMADE_RUNNER_LOGIN_SESSION`)
 // — with the keeper alive (`logOut`, as macOS keeps it) or ended with it (`restartMac`) — then the
-// scheduler started again; a scheduler started again at the same console login — an update, a
+// scheduler started again; a scheduler started again at the same login session — an update, a
 // crash-restart — is no login. The login specs run its clock 60 times as fast: a second is a
 // minute, so the warm-up's minute passes in a second.
 
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
@@ -176,7 +176,7 @@ test.describe("chains and login hooks", () => {
     await expect.poll(() => world.history("mount"), { timeout: 15_000 }).toHaveLength(2);
   });
 
-  test("6 · a scheduler restarted at the same console login — an update, a crash-restart — is no login: the login hook does not fire, the services run on and no warm-up runs", async () => {
+  test("6 · a scheduler restarted at the same login session — an update, a crash-restart — is no login: the login hook does not fire, the services run on and no warm-up runs", async () => {
     await writeSettings(world, "warm-up: 1m\n");
     await world.writeJob("mount.md", scriptFile("Mount", "echo mounted", "hook: { event: login }\n"));
     await world.writeJob("web.md", serviceFile("Web", "sleep 600"));
@@ -188,7 +188,7 @@ test.describe("chains and login hooks", () => {
 
     const restarted = world.startScheduler(fast("2026-11-18T09:00:00"));
     await world.ready(restarted);
-    await expect.poll(() => restarted.output()).toContain("start: the same console login (console 1) — no login: no warm-up, no login hooks\n");
+    await expect.poll(() => restarted.output()).toContain("start: the same login session (session 1) — no login: no warm-up, no login hooks\n");
     await expect.poll(() => schedulerTime(world), { timeout: 30_000 }).toBeGreaterThan(madrid("2026-11-18T09:10:00"));
     expect(await world.history("mount")).toHaveLength(1);
     expect((await world.service("web"))?.session?.info).toMatchObject({ state: "running", startedAt: web.info.startedAt, pid: web.info.pid });
@@ -215,7 +215,7 @@ test.describe("chains and login hooks", () => {
 
     const login = world.startScheduler(fast("2026-11-19T08:00:00"));
     await world.ready(login);
-    expect(login.output()).toContain("login: a new console login (console 2) — the staged start begins; the login hooks run after the warm-up\n");
+    expect(login.output()).toContain("login: a new login session (session 2) — the staged start begins; the login hooks run after the warm-up\n");
     expect(login.output()).toContain(`keeper: connected — version ${/version (\w+)/.exec(first.output())?.[1] ?? ""}, pid ${keeper ?? ""}\n`);
     expect(login.output()).not.toContain("keeper: started");
     await expect.poll(() => world.history("mount"), { timeout: 15_000 }).toHaveLength(2);
@@ -230,8 +230,27 @@ test.describe("chains and login hooks", () => {
     await login.kill();
     const restarted = world.startScheduler(fast("2026-11-19T09:00:00"));
     await world.ready(restarted);
-    expect(restarted.output()).toContain("start: the same console login (console 2) — no login: no warm-up, no login hooks\n");
+    expect(restarted.output()).toContain("start: the same login session (session 2) — no login: no warm-up, no login hooks\n");
     await expect.poll(() => schedulerTime(world), { timeout: 30_000 }).toBeGreaterThan(madrid("2026-11-19T09:10:00"));
     expect(await world.history("mount")).toHaveLength(2);
+  });
+
+  test("8 · the login record an earlier Runner wrote is read: a start at the login session it names is no login, the next one is", async () => {
+    await world.writeJob("mount.md", scriptFile("Mount", "echo mounted", "hook: { event: login }\n"));
+    await mkdir(dirname(world.socketPath), { recursive: true });
+    await writeFile(join(dirname(world.socketPath), "login.json"), `${JSON.stringify({ console: "session 1" }, null, 2)}\n`);
+    const first = world.startScheduler(fast("2026-11-18T08:00:00"));
+    await world.ready(first);
+    expect(first.output()).toContain("start: the same login session (session 1) — no login: no warm-up, no login hooks\n");
+    expect(first.output()).not.toContain("login: a new login session");
+    expect(first.output()).not.toContain("hook login");
+    expect(await world.history("mount")).toHaveLength(0);
+
+    await first.kill();
+    world.logOut();
+    const login = world.startScheduler(fast("2026-11-19T08:00:00"));
+    await world.ready(login);
+    expect(login.output()).toContain("login: a new login session (session 2) — the staged start begins; the login hooks run after the warm-up\n");
+    await expect.poll(() => world.history("mount"), { timeout: 15_000 }).toHaveLength(1);
   });
 });
