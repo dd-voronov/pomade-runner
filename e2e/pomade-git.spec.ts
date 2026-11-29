@@ -9,7 +9,7 @@
 // tab it opens and the card.
 
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
@@ -101,8 +101,8 @@ test.describe("git jobs in Pomade", () => {
     await expect.poll(() => started.output()).toContain("connected to Pomade");
   }
 
-  async function history(): Promise<RunRecord[]> {
-    const result = await callScheduler(socket(), "history", { job: ID, limit: 50 });
+  async function history(job = ID): Promise<RunRecord[]> {
+    const result = await callScheduler(socket(), "history", { job, limit: 50 });
     return result.status === "ok" ? result.value.records : [];
   }
 
@@ -218,6 +218,45 @@ test.describe("git jobs in Pomade", () => {
     await expect(repo.locator('[data-testid="run-git-step"][data-outcome="failed"]')).toHaveText("conflict in notes.md");
     await expect(dialog.getByTestId("run-git-note")).toHaveText(reason);
     await shoot(page, "pomade-git-conflict");
+  });
+
+  test("two repos of one name: the form picks both, a run reaches both, and each row has only the jobs that name it", async () => {
+    const paths = ["Projects/a/private", "Projects/b/private"];
+    for (const path of paths) {
+      repos.git(folders.workspace, "init", "--quiet", path);
+      await writeFile(join(folders.workspace, path, "todo.md"), "- one\n");
+    }
+    // A job of the second repo alone, written by hand.
+    await writeFile(join(folders.workspace, "Apps/pomade-runner/jobs/fetch-b.md"), `---\nkind: git\nname: Fetch b\ngit: { operation: fetch, repos: [${paths[1] ?? ""}] }\n---\n`);
+
+    await openRunnerTab("new");
+    await tab().getByTestId("kind-git").click();
+    const form = tab().getByTestId("form-git");
+    await form.getByRole("textbox", { name: "Name", exact: true }).fill("Commit private");
+    const picks = form.getByRole("group", { name: "Repositories" });
+    await expect(picks.getByTestId("repo-name")).toHaveText(["Journal", "notes", "private", "private"]);
+    await picks.getByRole("button", { name: "Select all" }).click();
+    await expect(picks.getByTestId("repos-count")).toHaveText("4 of 4 selected");
+    await picks.getByRole("checkbox", { name: "Top level" }).click();
+    await expect(picks.getByTestId("repos-count")).toHaveText("2 of 4 selected");
+    await shoot(page, "pomade-git-same-name-form");
+    await tab().getByTestId("form-save").click();
+    await expect(tab().getByTestId("toast").last()).toHaveText("RunnerCreated Apps/pomade-runner/jobs/commit-private.md");
+    expect(await readFile(join(folders.workspace, "Apps/pomade-runner/jobs/commit-private.md"), "utf8")).toContain(`repos: [${paths.join(", ")}]`);
+
+    // Neither repo has a remote: the run commits in each, reached by its own path.
+    expect((await run(join(folders.home, "bin", "pomade-runner"), ["run", "commit-private"], { env: cleanEnv(), cwd: tmp })).code).toBe(0);
+    await expect.poll(async () => (await history("commit-private"))[0]?.git?.results.length, { timeout: 30_000 }).toBe(2);
+    const [record] = await history("commit-private");
+    expect(record?.git?.results.map((result) => result.status)).toEqual(["done", "done"]);
+    expect(record?.git?.results.map((result) => result.path)).toEqual(await Promise.all(paths.map((path) => realpath(join(folders.workspace, path)))));
+
+    await openGitPanel();
+    await windowRegainsFocus();
+    const lines = (path: string): ReturnType<Page["getByTestId"]> => page.getByTestId(`git-scheduled-${path}`);
+    await expect(lines(paths[0] ?? "")).toHaveText(["Scheduled: Commit & push · daily at 9:00 — edit in Runner"]);
+    await expect(lines(paths[1] ?? "")).toHaveText(["Scheduled: Commit & push · daily at 9:00 — edit in Runner", "Scheduled: Fetch · manual — edit in Runner"], { ignoreCase: true });
+    await shoot(page, "pomade-git-same-name-rows");
   });
 
   test("4 · with Runner's scheduler not answering, the row shows no Scheduled line", async () => {

@@ -153,10 +153,12 @@ dev link):
   (PLATFORM rule 7): the jobs that target a repo (`repoJobs`, `src/scheduler/git-runs.ts`). The
   contract is `pomade-kit/protocol`'s (`REPO_JOBS_METHOD`, `RepoJobsParams`, `RepoJobsResult`,
   `RepoJob`). Params `{ repo: { name, path } }`; a job targets the repo when one of its `repos` is
-  the name, or the absolute path. The answer, by id: every valid, enabled git job that targets it,
+  the name, or a path that leads to it — absolute, or from the workspace root as recorded or resolved
+  ("Repos of a git job" under "Job files"). A bare name that two repos share is listed on both:
+  `pomade-git` refuses it, and the run's failure shows there. The answer, by id: every valid, enabled git job that targets it,
   with its operation, `schedule` — its trigger in words, as the Jobs view shows it ("daily at 13:00
   and 20:00", "at Mac login", "manual") — `nextRun` (ISO 8601, or `null`), `lastResult` (the repo's own
-  result in the latest run when it has one, else the run's: a missed run is `skipped`, one stopped
+  result in the latest run when it has one — told by its path, as names repeat — else the run's: a missed run is `skipped`, one stopped
   by you `failed`; `at` its end) and `route` (`jobs/<encoded job id>`). Answered from the snapshot
   in memory, in milliseconds.
 - **Events** on the platform bus: **`run.started`** when a run's session starts, **`run.finished`**
@@ -307,7 +309,7 @@ Notes for humans and agents.
 | `hook` | script · agent · git | `{ event, …filters }` (see Triggers) |
 | `after` | script · agent · git · service | `{ job: <id>, result: done \| failed \| any }` (chains); a service also takes `action: restart \| start \| stop` |
 | `agent`, `mode` | agent | `agent` (required): a roster id from `pomade-agents`; `mode`: one of that agent's modes, default `normal`; the file **body is the prompt**: not empty, at most 16,384 characters (`AGENT_PROMPT_MAX`), no NUL — its errors name the field `body` |
-| `git` | git | required: `{ operation: commit-push \| pull \| push \| fetch, repos: [...] }`; repos by the name `pomade-git` accepts, each once, none starting with `-` (the command would read it as an option); one repo may be written without the list |
+| `git` | git | required: `{ operation: commit-push \| pull \| push \| fetch, repos: [...] }`; repos by name or path ("Repos of a git job", below), each once, none starting with `-` (the command would read it as an option); one repo may be written without the list |
 | `missed` | scheduled jobs only; a hook, chain or manual job refuses it | `run-on-wake` (agent, script) · `wait-for-me` · `skip` (git) — what a missed run becomes ("Missed runs and load") |
 | `worth-until` | with `missed: run-on-wake` | `next-run` (default) or a time of day (`12:00`): until when a caught-up run is worth starting |
 | `overlap` | non-service jobs | `skip` · `parallel` · `queue` |
@@ -328,6 +330,18 @@ Notes for humans and agents.
   `on-hold` · `done` · `done-skip`, the statuses of `pomade-agents`) and takes `project` and `agent`;
   the other events take none.
 - A chain names an existing job, never itself and never a service (a service never finishes).
+
+**Repos of a git job** (`src/jobs/repo-entry.ts`). An entry of `git.repos` is what `pomade-git`
+takes, and the run passes it as written:
+- a **name** — the repo's folder name, as Pomade's Git panel shows it;
+- a **path** — anything with a `/` in it, or `.`: from the workspace root (`Projects/blog`,
+  `./notes`, `.` for the root's own repo) or absolute. A name two repos share names neither
+  (`pomade-git` refuses it), so such a repo takes its path. A path does not follow a folder that
+  is renamed or moved.
+
+The form writes a repo by its name when that is unique in the workspace, else by its path from the
+workspace root — `./name` for a repo directly under the root, which would otherwise read as a name
+(`repoEntry`). A file may write either.
 
 **Validation.** `pomade-runner check`, the scheduler and the form share one validator
 (`src/jobs/check.ts`). Every error names:
@@ -1533,7 +1547,8 @@ The run lifecycle (`src/scheduler/runs.ts`) with what it hands to: the missed-ru
     the name's tooltip, its line breaks kept, and over the name only the description shows (no
     description: no tooltip on the name) — over the trigger in words
     (`jobTriggerWords`, a chain's job and a hook's project by name, "manual" for a manual job; the tooltip is the full text, and
-    a git job's adds its operation and repos — a repo the workspace lacks is said in red), **Last
+    a git job's adds its operation and repos — a repo the workspace lacks, and a name several repos
+    have, are said in red), **Last
     result**, **Next run**, the actions, and the **Disable** toggle. A disabled row is dimmed.
   - **Last result** (`lastLook`, `src/ui/jobWords.ts`): a chip with the status's help over a sub line.
     A service shows its state as the Services view does (`serviceLook`, with its start project's name
@@ -1832,15 +1847,18 @@ policies show as one sentence, non-defaults in bold, until **Change**.
   **Operation** (Commit & push · Pull · Push · Fetch), **Repositories** and **Project**, no folder
   (`pomade-git` works in the repos). Repositories (`RepoPicker.tsx`, its order math in
   `repoList.ts`) is the workspace's repos from Pomade's git state (`git.read`, followed live), named as
-  its Git panel names them, as a list of checkboxes in a box: grouped by top folder — **Top level**
+  its Git panel names them, as a list of checkboxes in a box, a row per repo (two of one name are
+  two rows, told apart by their paths; selection and counts go by row): grouped by top folder — **Top level**
   first for the repos directly under the workspace root (the root's own repo reads "workspace root"),
   then the folders by name — each group by name with the repo's workspace-relative path, and a head
   with a checkbox for the whole group (mixed while some are picked) and "n of m". Above the list: "N of
   M selected", Select all · Clear, and from 10 repos up a filter by name or path, with which the list
   keeps its 292 px height and the actions read Select N shown · Clear shown. A repo the file names
-  that the workspace lacks stays picked, in a red **Not in this workspace** group at the bottom, with
-  a red line under the box that does not keep Save from writing. The file gets
-  `git: { operation, repos }`, the repos in the list's order whatever order they were ticked in —
+  that the workspace lacks stays picked, in a red **Not in this workspace** group at the bottom, and a
+  name that several repos have in a red **Name shared by several repos** group, each with a red line
+  under the box that does not keep Save from writing. The file gets
+  `git: { operation, repos }`, each repo by name or path ("Repos of a git job"), in the list's order
+  whatever order they were ticked in —
   `pomade-git` runs them one at a time in the file's order, so "Runs one repo at a time, top to bottom
   in this list" holds. A file that lists them in another order says so in place of that line, with
   "Use this list's order". Its policies are a script's, with the kind's defaults (Skip, normal

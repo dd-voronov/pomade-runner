@@ -8,6 +8,7 @@ import { editRoute, RUN_NOW_METHOD, runRoute, SET_ENABLED_METHOD } from "../inte
 import { describeJobError } from "../jobs/format";
 import { entryId, entryPath, JOBS_FOLDER, type InvalidJob, type Job, type JobEntry, type JobKind } from "../jobs/model";
 import { jobTriggerWords, type WordNames } from "../jobs/words";
+import type { WorkspaceRepo } from "../jobs/repo-entry";
 import type { ServiceStatus } from "../keeper/model";
 import { isEnableResult, isRunActionResult, type ActiveRun, type RunsReport } from "../scheduler/model";
 import { DeleteJobDialog } from "./DeleteJobDialog";
@@ -158,8 +159,8 @@ function JobRow({
   active: readonly ActiveRun[];
   /** When the loop guard paused the job; `null` while it is not paused. */
   paused: number | null;
-  /** The workspace's repo names; `null` while they are not known. */
-  repos: ReadonlySet<string> | null;
+  /** The workspace's repos; `null` while they are not known. */
+  repos: readonly WorkspaceRepo[] | null;
   /** The row the route marks. */
   marked: boolean;
   now: number;
@@ -217,6 +218,7 @@ function JobRow({
           <>
             {trigger}
             {git !== null && git.missing.length > 0 && <span className={styles.problem}> · {git.missing.length === 1 ? `${git.missing[0] ?? ""} is not in this workspace` : "repos not in this workspace"}</span>}
+            {git !== null && git.shared.length > 0 && <span className={styles.problem}> · several repos are called {git.shared.join(", ")}</span>}
           </>
         }
         subTip={git === null ? capitalized(trigger) : `${capitalized(trigger)} · ${git.text}`}
@@ -306,7 +308,7 @@ export function JobsView({
 }): React.JSX.Element {
   const projects = useProjectList(host);
   const repos = useRepos(host);
-  const known = repos.status === "ready" ? new Set(repos.value.map((repo) => repo.name)) : null;
+  const known = repos.status === "ready" ? repos.value : null;
   const actions = useRowActions(host);
   const [deleting, setDeleting] = useState<{ job: Job; running: boolean } | null>(null);
 

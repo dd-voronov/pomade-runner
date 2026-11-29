@@ -17,6 +17,7 @@ import type { GitRunOutput, GitRunResult, GitRunStatus, GitRunStepName, RepoJob,
 
 import { jobsRoute } from "../integrations/runner-api";
 import type { GitJob, JobsSnapshot } from "../jobs/model";
+import { entryNames } from "../jobs/repo-entry";
 import { jobTriggerWords } from "../jobs/words";
 import type { JobRuns, RunRecord, RunResult } from "./model";
 
@@ -85,25 +86,24 @@ export function gitRunEnd(end: SessionEnd, output: GitRunOutput | null, lines: r
 }
 
 /** A run's result as a repo row shows it: the repo's own result in the run when it has one, else
- *  the run's — a missed run is skipped, a run stopped by you failed. */
-function repoStatus(record: RunRecord, repo: RepoJobsParams["repo"]): GitRunStatus {
-  const own = record.git?.results.find((result) => result.repo === repo.name || (result.path !== "" && result.path === repo.path));
+ *  the run's — a missed run is skipped, a run stopped by you failed. A result is the repo's by its
+ *  path, as names repeat; one `pomade-git` could not resolve has no path, and `repo` is the job's
+ *  entry. */
+function repoStatus(record: RunRecord, repo: RepoJobsParams["repo"], workspaces: readonly string[]): GitRunStatus {
+  const own = record.git?.results.find((result) => (result.path === "" ? entryNames(result.repo, repo, workspaces) : result.path === repo.path));
   if (own !== undefined) return own.status;
   const byState: Record<RunResult, GitRunStatus> = { done: "done", failed: "failed", skipped: "skipped", missed: "skipped", "stopped-by-you": "failed" };
   return byState[record.state];
 }
 
-/** Whether a job's repo entry names `repo`: by the name `pomade-git` accepts, or by its absolute path. */
-function names(entry: string, repo: RepoJobsParams["repo"]): boolean {
-  return entry === repo.name || (entry.startsWith("/") && entry.replace(/\/+$/, "") === repo.path);
-}
-
 /** `jobs.forRepo`: the valid, enabled git jobs whose repos include `repo`, by id — when each runs in
- *  words, its next run and its latest result for the repo, and the route of Runner's tab that opens it. */
-export function repoJobs(snapshot: JobsSnapshot, runs: readonly JobRuns[], repo: RepoJobsParams["repo"]): RepoJob[] {
+ *  words, its next run and its latest result for the repo, and the route of Runner's tab that opens it.
+ *  `workspaces` are the spellings of the workspace root (as recorded, and resolved): a job's relative
+ *  path starts there, and `repo.path` is a real path. */
+export function repoJobs(snapshot: JobsSnapshot, runs: readonly JobRuns[], repo: RepoJobsParams["repo"], workspaces: readonly string[]): RepoJob[] {
   const byJob = new Map(runs.map((info) => [info.job, info]));
   return snapshot.jobs
-    .flatMap((entry) => (entry.valid && entry.job.kind === "git" && entry.job.enabled && entry.job.git.repos.some((candidate) => names(candidate, repo)) ? [entry.job] : []))
+    .flatMap((entry) => (entry.valid && entry.job.kind === "git" && entry.job.enabled && entry.job.git.repos.some((candidate) => entryNames(candidate, repo, workspaces)) ? [entry.job] : []))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map((job): RepoJob => {
       const info = byJob.get(job.id);
@@ -114,7 +114,7 @@ export function repoJobs(snapshot: JobsSnapshot, runs: readonly JobRuns[], repo:
         operation: job.git.operation,
         schedule: jobTriggerWords(job),
         nextRun: info?.next == null ? null : new Date(info.next).toISOString(),
-        lastResult: last === null ? null : { status: repoStatus(last, repo), at: new Date(last.endedAt).toISOString() },
+        lastResult: last === null ? null : { status: repoStatus(last, repo, workspaces), at: new Date(last.endedAt).toISOString() },
         route: jobsRoute(job.id),
       };
     });

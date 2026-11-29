@@ -5372,3 +5372,87 @@ test.describe("the time a run has been going", () => {
     }
   });
 });
+
+test.describe("repositories with one name (T-059)", () => {
+  test.use({ viewport: { width: 1040, height: 760 } });
+  const JOBS = "Apps/pomade-runner/jobs";
+  const PATH = `${JOBS}/notes/commit-notes.md`;
+  /** Two repos called private, and a top-level `blog` beside a nested one; notes is the harness's own. */
+  const WORKSPACE = "blog,blog=Archive/blog,private=Projects/alpha/private,private=Projects/shop/private,shop=Projects/shop";
+  const gitJob = (repos: string): string => `---\nkind: git\nname: Commit notes\nproject: notes\ngit: { operation: commit-push, repos: [${repos}] }\nschedule:\n  daily: { at: [13:00, 20:00] }\n---\n`;
+
+  async function open(page: Page, route: string, repos: string): Promise<void> {
+    await page.clock.setFixedTime(new Date(2026, 10, 17, 12, 48));
+    await page.goto(harness({ route, projects: "prototype", repos: WORKSPACE }));
+    await page.waitForFunction(() => typeof window.setServiceStatus === "function" && typeof window.mounted === "object");
+    await writeJob(page, "notes/commit-notes.md", gitJob(repos));
+  }
+
+  const picker = (page: Page): Locator => app(page).getByRole("group", { name: "Repositories" });
+  /** A row by its path: names repeat. */
+  const box = (page: Page, path: string): Locator => picker(page).getByTestId("repo-row").filter({ has: app(page).getByText(path, { exact: true }) }).getByRole("checkbox");
+  const pickedPaths = (page: Page): Locator => picker(page).locator('[data-testid="repo-row"]:has(input:checked) [data-testid="repo-path"]');
+
+  /** Save the form, and the job file it wrote. */
+  async function save(page: Page): Promise<string> {
+    await app(page).getByTestId("form-save").click();
+    await expect(app(page).getByTestId("tab-jobs")).toBeVisible();
+    return page.evaluate((p) => window.fakeHost.readFile(p), PATH);
+  }
+
+  test("Select all counts every row, in all and per group; the file names a shared name by path, a unique one by name", async ({ page }) => {
+    await open(page, "edit/notes.commit-notes", "notes");
+    await picker(page).getByRole("button", { name: "Select all" }).click();
+    await expect(picker(page).getByTestId("repos-count")).toHaveText("6 of 6 selected");
+    await expect(picker(page).getByTestId("repo-group-count")).toHaveText(["2 of 2", "1 of 1", "3 of 3"]);
+    await expect(picker(page).getByRole("checkbox", { checked: false })).toHaveCount(0);
+    await expect(picker(page).getByRole("button", { name: "Select all" })).toBeDisabled();
+    await shoot(page, "t059-select-all");
+    expect(await save(page)).toBe(gitJob("./blog, notes, Archive/blog, Projects/alpha/private, Projects/shop/private, shop"));
+  });
+
+  test("each of two repos with one name is picked and cleared alone", async ({ page }) => {
+    await open(page, "edit/notes.commit-notes", "notes");
+    await box(page, "Projects/shop/private").click();
+    await expect(box(page, "Projects/shop/private")).toBeChecked();
+    await expect(box(page, "Projects/alpha/private")).not.toBeChecked();
+    await expect(picker(page).getByTestId("repos-count")).toHaveText("2 of 6 selected");
+    await expect(picker(page).getByTestId("repo-group-count")).toHaveText(["1 of 2", "0 of 1", "1 of 3"]);
+    await shoot(page, "t059-one-of-two");
+    await box(page, "Projects/alpha/private").click();
+    await box(page, "Projects/shop/private").click();
+    await expect(pickedPaths(page)).toHaveText(["notes", "Projects/alpha/private"]);
+    expect(await save(page)).toBe(gitJob("notes, Projects/alpha/private"));
+  });
+
+  test("a file's paths pick their rows — ./, absolute or relative — and opening it changes nothing", async ({ page }) => {
+    await open(page, "edit/notes.commit-notes", "./blog, Projects/alpha/private, /fake/workspace/Projects/shop");
+    await expect(pickedPaths(page)).toHaveText(["blog", "Projects/alpha/private", "Projects/shop"]);
+    await expect(picker(page).getByTestId("repos-count")).toHaveText("3 of 6 selected");
+    await expect(app(page).getByTestId("repos-missing")).toHaveCount(0);
+    await expect(app(page).getByTestId("repos-order")).toHaveText("Runs one repo at a time, top to bottom in this list.");
+    await expect(app(page).getByTestId("form-save")).toHaveText("Saved");
+  });
+
+  test("a name two repos share picks neither: it is said in the form and on the job's row, until it is cleared", async ({ page }) => {
+    await open(page, "edit/notes.commit-notes", "notes, private");
+    await expect(picker(page).getByTestId("repo-group-title")).toHaveText(["Top level", "Archive", "Projects", "Name shared by several repos"]);
+    await expect(picker(page).getByTestId("repos-count")).toHaveText("1 of 6 selected");
+    await expect(app(page).getByTestId("repos-shared")).toHaveText("Several repos are called private — clear the name, then tick the repos you mean.");
+    await expect(app(page).getByTestId("repos-missing")).toHaveCount(0);
+    await picker(page).getByRole("checkbox", { name: "private", exact: true }).last().scrollIntoViewIfNeeded();
+    await shoot(page, "t059-shared-name-form");
+
+    await page.evaluate(() => window.mounted.navigate(""));
+    const row = app(page).locator('[data-testid="job-row"][data-job="notes/commit-notes"]');
+    await expect(row.getByTestId("job-trigger")).toContainText("several repos are called private");
+    await expect(row.getByTestId("job-trigger")).toHaveAttribute("data-tip", "Daily at 13:00 and 20:00 · Commit & push · notes, private (several repos)");
+    await shoot(page, "t059-shared-name-row");
+
+    await page.evaluate(() => window.mounted.navigate("edit/notes.commit-notes"));
+    await picker(page).getByTestId("repo-row").filter({ hasText: "named in the job file" }).getByRole("checkbox").click();
+    await expect(app(page).getByTestId("repos-shared")).toHaveCount(0);
+    await box(page, "Projects/alpha/private").click();
+    expect(await save(page)).toBe(gitJob("notes, Projects/alpha/private"));
+  });
+});

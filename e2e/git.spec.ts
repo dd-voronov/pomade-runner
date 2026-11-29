@@ -118,6 +118,26 @@ test.describe("git jobs", () => {
     expect(repos.snapshot()).toEqual(before);
   });
 
+  test("two repos of one name, named by their paths: one run commits and pushes both", async () => {
+    const paths = ["Projects/a/private", "Projects/b/private"];
+    const nested = paths.map((path, index) => {
+      const remote = join(world.tmp, "remote", `private-${index}.git`);
+      const repo = join(world.tmp, "ws", path);
+      repos.git(world.tmp, "clone", "--quiet", "--bare", repos.remote, remote);
+      repos.git(world.tmp, "clone", "--quiet", remote, repo);
+      return { remote, repo };
+    });
+    for (const { repo } of nested) await writeFile(join(repo, "notes.md"), "# Notes\n\nfirst line\nprivate\n");
+    await world.writeJob("notes.md", JOB.replace("repos: [notes]", `repos: [${paths.join(", ")}]`));
+    await startTheScheduler();
+    expect((await world.command("run", "notes")).code).toBe(0);
+    const [record] = await records(1);
+    expect(record).toMatchObject({ state: "done", exitCode: 0 });
+    expect(record?.git?.results).toMatchObject(nested.map(() => ({ repo: "private", status: "done" })));
+    expect(record?.git?.results.map((result) => result.commit)).toEqual(nested.map(({ remote }) => repos.git(remote, "rev-parse", "main")));
+    for (const { repo } of nested) expect(repos.git(repo, "status", "--porcelain")).toBe("");
+  });
+
   test("a scheduler restarted while pomade-git runs records the run once, from the result pomade-git left", async () => {
     await writeFile(join(repos.repo, "notes.md"), "# Notes\n\nfirst line\nwritten across a restart\n");
     // The repo is busy with another operation: pomade-git waits for it (up to 30 s).

@@ -10,6 +10,7 @@
 // workspace's records folder, moved there from the state folder on the first start
 // (`records-move.ts`); `main.ts` starts it again when the workspace changes.
 
+import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { LaunchResult } from "pomade-kit/node";
@@ -137,6 +138,7 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
   const { clock, log, state } = options;
   const records = recordsFolderOf(options.workspace);
   const workspace = (): string => options.workspace;
+  const workspaces = [options.workspace, await realpath(options.workspace).catch(() => options.workspace)];
   // Another scheduler serving the socket owns the records: nothing is moved under it.
   if ((await callScheduler(options.socketPath, "status", null)).status === "ok") return { status: "already-running" };
   await moveRecords(state, records, log);
@@ -603,7 +605,7 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
         },
         tabAction,
         runs: report,
-        repoJobs: (repo) => repoJobs(jobs.snapshot(), runs.jobRuns(), repo),
+        repoJobs: (repo) => repoJobs(jobs.snapshot(), runs.jobRuns(), repo, workspaces),
         history: historyPage,
         run: (job, run) => runs.find(job, run),
         sessionEnd: (job, run) => history.sessionEnd(job, run),

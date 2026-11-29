@@ -1,13 +1,14 @@
 // The Git form's repository list, as pure math: the workspace's repos grouped by their top folder —
 // the repos directly under the workspace root first, under "Top level" — each group's repos by name;
 // the filter; and the order a job's repos are written in, which is the list's: `pomade-git` goes
-// through the repos one at a time in the order the job file names them.
+// through the repos one at a time in the order the job file names them. A row is one repo, known by
+// its root: names repeat (`jobs/repo-entry.ts` says how the file names each).
 
-import type { GitRepoState } from "pomade-kit/protocol";
+import { repoEntry, reposNamed, type WorkspaceRepo } from "../../jobs/repo-entry";
 
-/** A repo as the list shows it: its name (what the job file names) and its workspace-relative
- *  root (`""` = the workspace root). */
-export type RepoRef = Pick<GitRepoState, "name" | "root">;
+/** A repo as the list shows it: its name, its workspace-relative root (`""` = the workspace root)
+ *  and its absolute path. */
+export type RepoRef = WorkspaceRepo;
 
 /** A group of the list: the repos under one top folder; `top` `""` = directly under the workspace root. */
 export interface RepoGroup {
@@ -35,7 +36,7 @@ export function topFolder(root: string): string {
 }
 
 /** The repo's path as the list shows it. */
-export function repoPath(repo: RepoRef): string {
+export function repoPath(repo: Pick<RepoRef, "root">): string {
   return repo.root === "" ? "workspace root" : repo.root;
 }
 
@@ -61,12 +62,36 @@ export function filterRepos(repos: readonly RepoRef[], query: string): RepoRef[]
   return repos.filter((repo) => repo.name.toLowerCase().includes(q) || repoPath(repo).toLowerCase().includes(q));
 }
 
-/** `picked` in the order the list shows them — the order they run in; the names the workspace lacks
- *  after them, as they were. Each name once. */
-export function inListOrder(picked: Iterable<string>, repos: readonly RepoRef[]): string[] {
-  const wanted = new Set(picked);
-  const listed = repoGroups(repos).flatMap((group) => group.repos.map((repo) => repo.name));
-  const known = new Set(listed);
-  const inList = listed.filter((name, i) => wanted.has(name) && listed.indexOf(name) === i);
-  return [...inList, ...[...wanted].filter((name) => !known.has(name))];
+/** What a job's entries pick: the roots of the repos they name, and the entries that are no one
+ *  repo — `missing` from the workspace, or a name `shared` by several. */
+export function pickedRepos(entries: readonly string[], repos: readonly RepoRef[]): { roots: Set<string>; missing: string[]; shared: string[] } {
+  const roots = new Set<string>();
+  const missing: string[] = [];
+  const shared: string[] = [];
+  for (const entry of entries) {
+    const [repo, ...more] = reposNamed(entry, repos);
+    if (repo === undefined) missing.push(entry);
+    else if (more.length > 0) shared.push(entry);
+    else roots.add(repo.root);
+  }
+  return { roots, missing, shared };
+}
+
+/** The job file's repos for these entries: the repos they name in the order the list shows them —
+ *  the order they run in — each once and written as the file names it (`repoEntry`); then the entries
+ *  that are no one repo, as they were. */
+export function inListOrder(entries: Iterable<string>, repos: readonly RepoRef[]): string[] {
+  const given = [...new Set(entries)];
+  const { roots, missing, shared } = pickedRepos(given, repos);
+  const listed = repoGroups(repos).flatMap((group) => group.repos.filter((repo) => roots.has(repo.root)).map((repo) => repoEntry(repo, repos)));
+  return [...listed, ...given.filter((entry) => missing.includes(entry) || shared.includes(entry))];
+}
+
+/** Whether the entries already run in the list's order, however each one names its repo. */
+export function isListOrder(entries: readonly string[], repos: readonly RepoRef[]): boolean {
+  const order = (list: readonly string[]): string => [...new Set(list.map((entry) => {
+    const named = reposNamed(entry, repos);
+    return named.length === 1 ? `root:${named[0]?.root ?? ""}` : `entry:${entry}`;
+  }))].join("\n");
+  return order(entries) === order(inListOrder(entries, repos));
 }

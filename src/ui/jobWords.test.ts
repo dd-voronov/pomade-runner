@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { GitJob, ScriptJob, ServiceJob } from "../jobs/model";
 import type { ServiceStatus } from "../keeper/model";
 import type { ActiveRun, JobRuns, RunRecord } from "../scheduler/model";
+import type { WorkspaceRepo } from "../jobs/repo-entry";
 import { nextUpWords } from "./panelWords";
 import { aheadWhen, gitDetail, lastLook, newJobRoute, nextLook } from "./jobWords";
 
@@ -250,10 +251,19 @@ describe("a moment ahead", () => {
 });
 
 describe("a git job's detail", () => {
+  const repo = (name: string, root = name): WorkspaceRepo => ({ name, root, absPath: `/ws/${root}` });
+
   it("names the operation and the repos, and says a repo the workspace lacks once they are known", () => {
-    expect(gitDetail(git, null)).toEqual({ text: "Commit & push · notes, Journal", missing: [] });
-    expect(gitDetail(git, new Set(["notes"]))).toEqual({ text: "Commit & push · notes, Journal (not in this workspace)", missing: ["Journal"] });
-    expect(gitDetail({ ...git, git: { operation: "pull", repos: ["/abs/repo"] } }, new Set())).toEqual({ text: "Pull · /abs/repo", missing: [] });
+    expect(gitDetail(git, null)).toEqual({ text: "Commit & push · notes, Journal", missing: [], shared: [] });
+    expect(gitDetail(git, [repo("notes")])).toEqual({ text: "Commit & push · notes, Journal (not in this workspace)", missing: ["Journal"], shared: [] });
+    expect(gitDetail({ ...git, git: { operation: "pull", repos: ["/abs/repo"] } }, [])).toEqual({ text: "Pull · /abs/repo", missing: [], shared: [] });
+  });
+
+  it("knows a repo by its path, and says a name several repos have", () => {
+    const known = [repo("private", "Projects/a/private"), repo("private", "Projects/b/private")];
+    const job = (repos: string[]): typeof git => ({ ...git, git: { operation: "pull", repos } });
+    expect(gitDetail(job(["Projects/a/private", "Projects/b/private"]), known)).toEqual({ text: "Pull · Projects/a/private, Projects/b/private", missing: [], shared: [] });
+    expect(gitDetail(job(["private", "Projects/c/private"]), known)).toEqual({ text: "Pull · private (several repos), Projects/c/private (not in this workspace)", missing: ["Projects/c/private"], shared: ["private"] });
   });
 });
 

@@ -194,7 +194,7 @@ describe("jobs.forRepo", () => {
   });
 
   it("lists the enabled git jobs naming the repo — by name or by path — in the kit's shape, by id", () => {
-    const jobs = repoJobs(snapshot, runs, repo);
+    const jobs = repoJobs(snapshot, runs, repo, ["/ws"]);
     expect(checkRepoJobs({ jobs })).toEqual(jobs);
     expect(jobs).toEqual([
       { id: "blog/notes-pull", name: "Blog pull", operation: "pull", schedule: "every Mon at 9:00", nextRun: null, lastResult: null, route: "jobs/blog.notes-pull" },
@@ -212,13 +212,34 @@ describe("jobs.forRepo", () => {
   });
 
   it("the last result is the repo's own in the run when it has one", () => {
-    const blog = repoJobs(snapshot, runs, { name: "blog", path: "/ws/Projects/blog" });
+    const blog = repoJobs(snapshot, runs, { name: "blog", path: "/ws/Projects/blog" }, ["/ws"]);
     expect(blog.map((job) => [job.id, job.lastResult?.status])).toEqual([["notes", "skipped"]]);
-    const stopped = repoJobs(snapshot, [{ job: "notes", next: null, finished: false, last: { ...last, state: "stopped-by-you", git: null }, held: false }], repo);
+    const stopped = repoJobs(snapshot, [{ job: "notes", next: null, finished: false, last: { ...last, state: "stopped-by-you", git: null }, held: false }], repo, ["/ws"]);
     expect(stopped.find((job) => job.id === "notes")?.lastResult?.status).toBe("failed");
   });
 
+  it("of two repos with one name, each has the jobs that name its path, and its own result", () => {
+    const file = (name: string, repos: string) => ({ path: `${name}.md`, text: `---\nkind: git\nname: ${name}\ngit: { operation: pull, repos: ${repos} }\nschedule:\n  daily: { at: 9:00 }\n---\n` });
+    const shared = checkJobs(
+      [file("a", "[Projects/a/private]"), file("b", "[Projects/b/private]"), file("both", "[Projects/a/private, ./Projects/b/private]"), file("notes", "[notes]")],
+      { workspace: "/link/ws", projects: [] },
+    );
+    expect(shared.jobs.filter((entry) => !entry.valid)).toEqual([]);
+    const of = (name: string) => ({ name: "private", path: `/ws/Projects/${name}/private` });
+    const ran = (name: string, status: GitRunResult["status"]): GitRunResult => result({ repo: "private", path: of(name).path, status });
+    const both: JobRuns = { job: "both", next: null, finished: false, held: false, last: { ...last, job: "both", state: "failed", git: output(ran("a", "done"), ran("b", "failed")) } };
+    const asked = (name: string) => repoJobs(shared, [both], of(name), ["/link/ws", "/ws"]).map((job) => [job.id, job.lastResult?.status ?? null]);
+    expect(asked("a")).toEqual([["a", null], ["both", "done"]]);
+    expect(asked("b")).toEqual([["b", null], ["both", "failed"]]);
+  });
+
+  it("a result pomade-git could not resolve has no path: it is the repo's when the job's entry names it", () => {
+    const unresolved = result({ path: "", status: "skipped", steps: [], commit: null });
+    const failed: JobRuns = { job: "notes", next: null, finished: false, held: false, last: { ...last, state: "failed", git: output(unresolved) } };
+    expect(repoJobs(snapshot, [failed], repo, ["/ws"]).find((job) => job.id === "notes")?.lastResult?.status).toBe("skipped");
+  });
+
   it("no job targets an unknown repo", () => {
-    expect(repoJobs(snapshot, runs, { name: "Nope", path: "/ws/Nope" })).toEqual([]);
+    expect(repoJobs(snapshot, runs, { name: "Nope", path: "/ws/Nope" }, ["/ws"])).toEqual([]);
   });
 });

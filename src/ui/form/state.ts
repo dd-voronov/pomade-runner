@@ -101,7 +101,7 @@ export interface FormValues {
   /** A duration as typed (`45m`, `2h`, `1h30m`); empty is no limit. */
   timeLimit: string;
   notify: Notify;
-  /** A git job: the operation, and the repos by the name Pomade's Git panel shows, in the order
+  /** A git job: the operation, and the repos by name or path (`jobs/repo-entry.ts`), in the order
    *  they run. */
   operation: GitOperation;
   repos: readonly string[];

@@ -123,8 +123,8 @@ export function useEnvironment(host: HostClient): LiveState<EnvironmentReport> {
   return useLive(host, ENVIRONMENT_GET_METHOD, SETTINGS_CHANGED_EVENT, isEnvironmentReport, "the environment");
 }
 
-/** The workspace's repos as Pomade's Git panel lists them — their `name` is what a git job's
- *  `repos` hold — followed as they change. */
+/** The workspace's repos as Pomade's Git panel lists them — what a git job's `repos` name
+ *  (`jobs/repo-entry.ts`) — followed as they change. */
 export function useRepos(host: HostClient): LiveState<GitRepoState[]> {
   const [state, setState] = useState<LiveState<GitRepoState[]>>({ status: "loading" });
 

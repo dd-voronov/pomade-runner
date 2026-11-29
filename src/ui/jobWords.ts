@@ -6,6 +6,7 @@ import { WORKSPACE_PROJECT_ID, type ProjectRef } from "pomade-kit/protocol";
 import { newRoute } from "../integrations/runner-api";
 import { pomadeBound, type Job, type ServiceJob } from "../jobs/model";
 import { GIT_OPERATION_WORDS } from "../jobs/words";
+import { reposNamed, type WorkspaceRepo } from "../jobs/repo-entry";
 import type { ServiceStatus } from "../keeper/model";
 import { FIRING_LIMIT, FIRING_WINDOW_MS } from "../scheduler/loop-guard";
 import { BACKGROUND_WORDS, pulledWords, runWords, TRIGGER_WORDS, waitingAt, waitsForBackground, type ActiveRun, type JobRuns, type RunRecord, type RunTrigger } from "../scheduler/model";
@@ -160,12 +161,16 @@ export function nextLook(job: Job, runs: JobRuns | undefined, paused: boolean, n
   return { words: capitalized(aheadWhen(runs.next, now)), sub: soonWords(runs.next, now), none: false, held: runs.held };
 }
 
-/** A git job's operation and repos: "Commit & push · notes, blog"; a repo the workspace
- *  does not have is said, once the workspace's repos are known (`known`). `missing` lists those. */
-export function gitDetail(job: Extract<Job, { kind: "git" }>, known: ReadonlySet<string> | null): { text: string; missing: string[] } {
-  const missing = job.git.repos.filter((repo) => known !== null && !known.has(repo) && !repo.startsWith("/"));
-  const repos = job.git.repos.map((repo) => (missing.includes(repo) ? `${repo} (not in this workspace)` : repo));
-  return { text: `${GIT_OPERATION_WORDS[job.git.operation]} · ${repos.join(", ")}`, missing };
+/** A git job's operation and repos: "Commit & push · notes, blog"; a repo the workspace does not
+ *  have, and a name several repos have, are said once the workspace's repos are known (`known`).
+ *  `missing` and `shared` list those; an absolute path the workspace lacks may be a repo elsewhere,
+ *  and is not called missing. */
+export function gitDetail(job: Extract<Job, { kind: "git" }>, known: readonly WorkspaceRepo[] | null): { text: string; missing: string[]; shared: string[] } {
+  const named = (entry: string): number | null => (known === null ? null : reposNamed(entry, known).length);
+  const missing = job.git.repos.filter((entry) => named(entry) === 0 && !entry.startsWith("/"));
+  const shared = job.git.repos.filter((entry) => (named(entry) ?? 0) > 1);
+  const repos = job.git.repos.map((entry) => (missing.includes(entry) ? `${entry} (not in this workspace)` : shared.includes(entry) ? `${entry} (several repos)` : entry));
+  return { text: `${GIT_OPERATION_WORDS[job.git.operation]} · ${repos.join(", ")}`, missing, shared };
 }
 
 /** What New job opens: the job form, starting in the open project while the "This project" chip is
