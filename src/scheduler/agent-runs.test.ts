@@ -517,7 +517,7 @@ describe("agent runs", () => {
     turns.waits(session, "permission");
     await runs.tick();
     const waitingSince = now.getTime();
-    expect(runs.active()[0]?.agent?.waiting).toEqual({ prompt: "permission", since: waitingSince });
+    expect(runs.active()[0]?.agent?.waiting).toEqual({ prompt: "permission", since: waitingSince, lines: [] });
     expect(runs.needsYou()).toEqual([{ id: `waiting:summary:${run.run}`, kind: "waiting", job: "summary", name: "Morning summary", project: null, run: run.run, prompt: "permission", at: waitingSince, detail: "waiting for approval" }]);
     expect(notices).toEqual([
       {
@@ -725,7 +725,7 @@ describe("agent runs", () => {
     minutes(1);
     turns.waits(session, "permission");
     await runs.tick();
-    expect(runs.active()[0]?.agent?.waiting).toEqual({ prompt: "permission", since });
+    expect(runs.active()[0]?.agent?.waiting).toEqual({ prompt: "permission", since, lines: [] });
     expect(notices).toHaveLength(1);
     minutes(2);
     sessions.end(session, "stopped-by-you", 130, 180_000, "SIGINT");
@@ -940,6 +940,25 @@ describe("agent runs", () => {
       expect(notices).toEqual([]);
     });
 
+    it("a wait carries the rows its screen shows — taken before it comes, as they change while it lasts, the not-started one's too", async () => {
+      files = { "summary.md": agentFile() };
+      load();
+      const run = await runNow();
+      const session = run.session ?? "";
+      turns.shows(session, ["Select login method:", "❯ 1. Claude account"]);
+      seconds(25);
+      await runs.tick();
+      expect(runs.active()[0]?.agent?.waiting).toMatchObject({ prompt: "not-started", lines: ["Select login method:", "❯ 1. Claude account"] });
+      turns.shows(session, ["Do you want to proceed?", "❯ 1. Yes"]);
+      turns.waits(session, "permission");
+      await runs.tick();
+      expect(runs.active()[0]?.agent?.waiting).toMatchObject({ prompt: "permission", lines: ["Do you want to proceed?", "❯ 1. Yes"] });
+      turns.shows(session, ["Do you want to proceed?", "  1. Yes"]);
+      await runs.tick();
+      expect(runs.needsYou()).toEqual([expect.objectContaining({ id: `waiting:summary:${run.run}`, prompt: "permission" })]);
+      expect(runs.active()[0]?.agent?.waiting?.lines).toEqual(["Do you want to proceed?", "  1. Yes"]);
+    });
+
     it("a prompt the scanner names keeps its own words: before 20 s no not-started wait follows it, after it the wait turns into it", async () => {
       const run = await runNow();
       const session = run.session ?? "";
@@ -958,11 +977,11 @@ describe("agent runs", () => {
       seconds(1);
       await runs.tick();
       const since = now.getTime();
-      expect(runs.active()[0]?.agent?.waiting).toEqual({ prompt: "not-started", since });
+      expect(runs.active()[0]?.agent?.waiting).toEqual({ prompt: "not-started", since, lines: [] });
       seconds(5);
       turns.waits(session, "permission");
       await runs.tick();
-      expect(runs.active()[0]?.agent?.waiting).toEqual({ prompt: "permission", since });
+      expect(runs.active()[0]?.agent?.waiting).toEqual({ prompt: "permission", since, lines: [] });
       expect(runs.needsYou().map((item) => item.kind === "waiting" && item.prompt)).toEqual(["permission"]);
       expect(notices.map((notice) => notice.title)).toEqual(["Morning summary needs your approval", "Morning summary has not started"]);
     });
@@ -989,7 +1008,7 @@ describe("agent runs", () => {
         ]);
         minutes(3);
         await runs.tick();
-        expect(runs.active()[0]?.agent?.waiting).toEqual({ prompt: "consent", since });
+        expect(runs.active()[0]?.agent?.waiting).toEqual({ prompt: "consent", since, lines: [] });
         expect(turns.pressed).toEqual([]);
         expect(turns.typed).toEqual([]);
         expect(notices).toHaveLength(1);

@@ -25,7 +25,7 @@ import {
   type RunView,
 } from "../scheduler/model";
 import type { LastMessage } from "../integrations/agents";
-import { lineText, outputLines, plainLines, plainOutput, type OutputLine } from "../scheduler/terminal-text";
+import { lineText, outputLines, plainOutput, type OutputLine } from "../scheduler/terminal-text";
 import { NO_ANSWER_REASON } from "../scheduler/agent-runs";
 import { MessageText } from "./MessageText";
 import { OutputText } from "./OutputText";
@@ -33,7 +33,7 @@ import { Button, Dialog, DialogBody, DialogFoot, DialogHead, Help, Icon, LinkBut
 import styles from "./RunCard.module.css";
 import { terminalLabel } from "./rowRun";
 import { EventCard } from "./EventCard";
-import { dayWords, eventLook, isRecord, KIND_WORDS, promptLines, runDuration, runLook, runningSince, runTime, shortDuration, slotHolders, TRIGGER_HELP, waitsSentence, whenWords, whyWords } from "./runLook";
+import { dayWords, eventLook, isRecord, KIND_WORDS, runDuration, runLook, runningSince, runTime, shortDuration, slotHolders, TRIGGER_HELP, waitsSentence, whenWords, whyWords } from "./runLook";
 import { useOpenRunTerminal, useStopRun } from "./useRunActions";
 import { shortClock, upWords } from "./serviceWords";
 import { aheadMoment } from "./panelWords";
@@ -294,7 +294,7 @@ function RunCard({
           ) : view.state === "queued" ? (
             <p data-testid="run-waits">{waitsSentence(view.waits, now, going)}</p>
           ) : view.state === "running" && wait !== null ? (
-            <WaitingBody host={host} view={view} wait={wait} />
+            <WaitingBody wait={wait} />
           ) : view.state === "running" ? (
             <RunningBody host={host} view={view} />
           ) : record === null ? null : !started ? (
@@ -519,19 +519,13 @@ const WAITING_SENTENCE: Record<AgentWait["prompt"], string> = {
   "not-started": "The agent has not started working: it stopped at a screen Runner does not know — a login, a first-run step. Look at its terminal.",
 };
 
-/** An agent run that waits for you: what it waits at — the end of its output, the prompt — and
- *  that its time limit is paused. */
-function WaitingBody({ host, view, wait }: { host: HostClient; view: ActiveRun; wait: AgentWait }): React.JSX.Element {
-  const output = useRunOutput(host, view.job, view.run, true);
-  const lines = output.status === "ready" ? plainLines(output.value.text) : [];
+/** An agent run that waits for you: what it waits at — the prompt as the agent's screen shows it,
+ *  when it has rows to show — and that its time limit is paused. */
+function WaitingBody({ wait }: { wait: AgentWait }): React.JSX.Element {
   return (
     <>
       <p data-testid="run-waits">{WAITING_SENTENCE[wait.prompt]}</p>
-      {output.status === "ready" ? (
-        <Lines lines={plainOutput(promptLines(lines))} title="Waiting at" testId="run-prompt" />
-      ) : (
-        <p className={styles.note}>{output.status === "loading" ? "Reading its output…" : output.status === "failed" ? output.message : "Runner's scheduler is not running."}</p>
-      )}
+      {wait.lines.length > 0 && <Lines lines={plainOutput(wait.lines)} title="Waiting at" testId="run-prompt" />}
       <p className={styles.note}>
         The time limit is paused while it waits. <Help k="st.waiting" />
       </p>

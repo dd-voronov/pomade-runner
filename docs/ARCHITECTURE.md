@@ -1085,7 +1085,7 @@ hooks, chains, History, notices and Needs you.
   such a run shows the reason and the last lines in place of the last message.
 - **Waiting for you.** A permission, trust, question or consent prompt, or a screen Runner does not know,
   on the agent's screen (the scanner's `waiting`) makes the running run wait for you: `waiting` on its `AgentRun` — the prompt and since
-  when — a Needs-you item and a notice. It holds no low-priority slot and its time limit pauses:
+  when, and `lines`, the prompt as the screen shows it — a Needs-you item and a notice. It holds no low-priority slot and its time limit pauses:
   `waitedMs` adds up its waits, which `ranFor` leaves out. Answered — the agent works or idles
   again — the wait ends, the item goes, and the turn finishes as any turn. A prompt that turns into
   another is one wait, noticed once. A fresh snapshot — an attach, a reconnect, a scheduler
@@ -1095,7 +1095,14 @@ hooks, chains, History, notices and Needs you.
   done only once the scheduler's following has seen the agent work, so a restarted scheduler learns
   a turn is done from the agent's next turn. A run that ends while it waits keeps the wait in
   `waitedMs`. A record or a run going of an older build reads as one that never waited, whose agent
-  started working and has no background work.
+  started working and has no background work; a wait it keeps without `lines` has none.
+- **The prompt's rows** (`lines` on the wait) are the scanner's `waiting.lines`: a dialog from its
+  top to its footer, the question first; a screen it does not name — the `unknown` and
+  `not-started` waits — its last 12 rows. Runner takes them whenever they change, reading the
+  scanner after every piece of output, so a moved highlight or a next dialog of the same kind shows,
+  and output that leaves the prompt as it is (a blinking step mark above it) does not. There are
+  none (`[]`) while the scanner reads no rows: Codex's "Action Required" title before its dialog is
+  drawn, or an agent stopped at a screen before it set a window title.
 - **An agent that has not started.** An agent can stop before it works at a screen the scanner
   does not name — a login, an onboarding step. A running run whose agent has not worked
   `NOT_STARTED_MS` (20 s) into its run — `ranFor`, so its waits are left out — and waits at no
@@ -1168,7 +1175,7 @@ head is red, a run that waits for you amber. Its body, by what the run left:
 | Git, ended | each repo: its commit hash and its steps (✓ done, ✗ failed, faint skipped), and a reason a step does not say; a failed repo's top line ends with **Open in Git** (below) | **View output** · **Run again** |
 | Agent, ended | a failed run's reason in red; the agent's last message (`sessions.lastMessage` by the run's session, its Markdown drawn as text: paragraphs, lists, bold, emphasis, code), or why it cannot be read — no session known, none written yet, the Agents app not running; "The agent never started a session." when the Agents app has no such session (`not-found`), its raw error not shown; a run whose turn ended without an answer: the last lines in its place | **Open session** (not for a session the agent never started) (a Pomade agent tab resuming the session — `agentTabs.resume` in the job's project and folder — or the live tab already on it) · **View output** · **Run again** |
 | Running | the latest output, followed while it runs | **Open terminal** · **Stop run** |
-| Agent, waiting for you | what it waits at ("The agent stopped at a permission prompt and waits for your answer."; for Claude's consent, 'Claude asks you to accept its Bypass Permissions mode — Full autonomy — for this agent profile, once. Pick "Yes, I accept" in its terminal and the run goes on; "No, exit" ends it.'; for an agent that has not started, that it stopped at a screen Runner does not know — a login, a first-run step — and to look at its terminal), **Waiting at**: the end of its output from the step that asks (`promptLines`), and that the time limit is paused | **Open at the prompt** (its terminal tab) · **Stop run** |
+| Agent, waiting for you | what it waits at ("The agent stopped at a permission prompt and waits for your answer."; for Claude's consent, 'Claude asks you to accept its Bypass Permissions mode — Full autonomy — for this agent profile, once. Pick "Yes, I accept" in its terminal and the run goes on; "No, exit" ends it.'; for an agent that has not started, that it stopped at a screen Runner does not know — a login, a first-run step — and to look at its terminal), **Waiting at**: the prompt as the agent's screen shows it (the wait's `lines`; no box while there are none), and that the time limit is paused | **Open at the prompt** (its terminal tab) · **Stop run** |
 | Queued | what it waits for, in a sentence — waiting for a slot, the low-priority runs holding the slots by name ("Two low-priority runs are going (Wiki lint, Photo backup). This one starts when one of them finishes.") | **Run now** |
 | Missed, waiting for you | when it was due — for more than one missed run, "This job missed 4 runs, 17:40–17:46." — and that its policy waits for you; **Run at…** opens a field that reads the time as it is typed | **Run now** · **Run at…** · **Skip**; for more than one **Run once** · **Run all N** · **Run at…** · **Skip** |
 | Skipped or missed | why it never started ("Missed 4 runs, 17:40–17:46 · skipped." for more than one) | **Run now** (scripts and git jobs) |

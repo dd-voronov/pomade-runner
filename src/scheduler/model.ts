@@ -121,11 +121,14 @@ export const BACKGROUND_WORDS = "running · waiting for the agent's background w
 /** What an agent waits at — approval of a tool call, trust for the folder it started in, its
  *  question form, acceptance of Claude's Bypass Permissions mode for its profile (`consent`), or a
  *  screen Runner does not know after it worked (`unknown`; the kit's `AgentPrompt`), or a screen it
- *  has not started working past (`not-started`) — and since when
- *  (epoch ms, the scheduler's clock). */
+ *  has not started working past (`not-started`) — since when (epoch ms, the scheduler's clock), and
+ *  the rows its screen shows there. */
 export interface AgentWait {
   prompt: AgentWaitKind;
   since: number;
+  /** The prompt as the agent's screen shows it, row by row (the scanner's `waiting.lines`); `[]`
+   *  while the scanner reads no rows of it. */
+  lines: string[];
 }
 
 export const AGENT_WAIT_KINDS = ["permission", "trust", "question", "consent", "unknown", "not-started"] as const;
@@ -561,7 +564,7 @@ function isRunCause(value: unknown): value is RunCause {
 }
 
 function isAgentWait(value: unknown): value is AgentWait {
-  return isRecord(value) && isAgentWaitKind(value.prompt) && finite(value.since);
+  return isRecord(value) && isAgentWaitKind(value.prompt) && finite(value.since) && Array.isArray(value.lines) && value.lines.every((line) => typeof line === "string");
 }
 
 function isAgentRun(value: unknown): value is AgentRun {
@@ -707,9 +710,12 @@ export function isRunRecord(value: unknown): value is RunRecord {
 }
 
 /** A run's agent as a file keeps it; a field a record of an older build lacks gets its default — its
- *  agent counts as one that started working, with no background work read and no question answered. */
+ *  agent counts as one that started working, with no background work read and no question answered,
+ *  and its wait as one whose rows were not read. */
 export function withAgentDefaults(agent: unknown): unknown {
-  return isRecord(agent) ? { worked: true, waiting: null, waitedMs: 0, background: null, answered: [], workedOn: false, ...agent } : (agent ?? null);
+  if (!isRecord(agent)) return agent ?? null;
+  const run: Record<string, unknown> = { worked: true, waiting: null, waitedMs: 0, background: null, answered: [], workedOn: false, ...agent };
+  return isRecord(run.waiting) ? { ...run, waiting: { lines: [], ...run.waiting } } : run;
 }
 
 /** A history record as a file keeps it; a field a record of an older build lacks gets its default —

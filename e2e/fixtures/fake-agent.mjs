@@ -6,7 +6,9 @@
 // status 0 while it works; `[slow]` makes the turn last 4 s, `[long]` 15 s; `[ask]` puts up a permission prompt
 // midway — the provider's dialog, as the kit's scanner reads it — and waits for the answer: `1` or
 // Enter allows it and the turn goes on, Esc (or the provider's "No") denies it and the turn ends
-// there; `[ask-late]` puts it up 5 s into the turn; `[no-answer]` ends the turn on an API error
+// there; `[ask-late]` puts it up 5 s into the turn; `[ask-drawn]` puts up the permission prompt of
+// `claude-permission-drawn.json` — drawn as Claude Code draws it, by cursor moves, the pending
+// step's "⏺" blinking above it every 500 ms until it is answered; `[no-answer]` ends the turn on an API error
 // ("Not logged in · Please run /login") with no answer — the record's last message stays `null`,
 // and the transcript's assistant record is the error one Claude Code writes (`isApiErrorMessage`);
 // `[stuck]` stops at a screen no scanner names before it starts (Claude's login method choice)
@@ -82,6 +84,8 @@ const DIALOG =
     ? ["", "  Bash command", "    git mv drafts/2026-11-16-*.md published/", "", "  Do you want to proceed?", "  ❯ 1. Yes", "    2. Yes, and don't ask again for git mv", "    3. No, tell Claude what to do differently", "", "  Esc to cancel"]
     : ["", "  Would you like to run the following command?", "    $ git mv drafts/2026-11-16-*.md published/", "", "  › 1. Yes, proceed", "    2. No, and tell Codex what to do differently", "", "  Press enter to confirm or esc to cancel"];
 
+/** A permission dialog drawn by cursor moves, and the frames of the blinking mark above it. */
+const DRAWN = JSON.parse(readFileSync(new URL("claude-permission-drawn.json", import.meta.url), "utf8"));
 /** Claude Code's consent screen for Bypass Permissions mode, as a profile that never accepted it
  *  shows it: "No, exit" highlighted, and the same screen with "Yes, I accept" highlighted. */
 const CONSENT = readFileSync(new URL("claude-bypass-consent.txt", import.meta.url), "utf8");
@@ -404,16 +408,20 @@ function begin() {
       return;
     }
     const late = prompt.includes("[ask-late]");
-    if (!late && !prompt.includes("[ask]")) {
+    const drawn = prompt.includes("[ask-drawn]");
+    if (!late && !drawn && !prompt.includes("[ask]")) {
       turn();
       return;
     }
     setTimeout(() => {
       // As the real CLIs do: the spinner stops, the dialog is drawn, the title shows idle.
       clearInterval(spin);
-      process.stdout.write(`● Moving 14 notes out of drafts/ into published/\r\n${DIALOG.join("\r\n")}`);
+      process.stdout.write(drawn ? DRAWN.dialog : `● Moving 14 notes out of drafts/ into published/\r\n${DIALOG.join("\r\n")}`);
+      let lit = true;
+      const blink = drawn ? setInterval(() => process.stdout.write((lit = !lit) ? DRAWN.blinkOn : DRAWN.blinkOff), 500) : null;
       title(provider === "claude" ? IDLE : "[ ! ] Action Required | fake-agent");
       answer = (choice) => {
+        clearInterval(blink);
         process.stdout.write("\r\n\r\n");
         if (choice === "deny") {
           finish("Left the notes where they are: you said no.");

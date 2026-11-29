@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ActiveRun, HeldRun, RunRecord, RunView, ServiceEvent } from "../scheduler/model";
-import { promptLines, byDay, dayWords, filterCounts, itemKey, keeps, runDuration, runLook, runningSince, runTime, shortDuration, slotHolders, TRIGGER_HELP, waitsSentence, whenWords, whyWords, type HistoryItem } from "./runLook";
+import { byDay, dayWords, filterCounts, itemKey, keeps, runDuration, runLook, runningSince, runTime, shortDuration, slotHolders, TRIGGER_HELP, waitsSentence, whenWords, whyWords, type HistoryItem } from "./runLook";
 
 /** Tue 17 Nov 2026, 12:48 — the prototype's "now". */
 const NOW = new Date(2026, 10, 17, 12, 48).getTime();
@@ -76,7 +76,7 @@ describe("a run's status: tone, words, help, pill, chip", () => {
     ["running", active(), { tone: "accent", live: true, words: "running", help: "st.running", label: "Running", filter: "active" }],
     [
       "waiting for you at a prompt",
-      active({ kind: "agent", agent: { ...AGENT, waiting: { prompt: "permission", since: at(17, 12, 46) } } }),
+      active({ kind: "agent", agent: { ...AGENT, waiting: { prompt: "permission", since: at(17, 12, 46), lines: [] } } }),
       { tone: "warning", live: false, words: "waiting for you", help: "st.waiting", label: "Waiting for you", pill: "warning", cardTone: "warning", filter: "active" },
     ],
     ["an agent running, not waiting", active({ kind: "agent", agent: { ...AGENT, waiting: null } }), { tone: "accent", live: true, words: "running", help: "st.running" }],
@@ -151,7 +151,7 @@ describe("a run's status: tone, words, help, pill, chip", () => {
   });
 
   it("a waiting run says it waits, over a long-run warning too", () => {
-    const long = active({ kind: "agent", agent: { ...AGENT, waiting: { prompt: "trust", since: NOW } }, startedAt: NOW - 4 * 3_600_000, warnedAt: NOW - 60_000 });
+    const long = active({ kind: "agent", agent: { ...AGENT, waiting: { prompt: "trust", since: NOW, lines: [] } }, startedAt: NOW - 4 * 3_600_000, warnedAt: NOW - 60_000 });
     expect(runLook(long, NOW).words).toBe("waiting for you");
   });
 
@@ -287,22 +287,9 @@ describe("what started a run, and what a queued one waits for", () => {
       active({ name: "Wiki lint" }),
       active({ name: "Normal", lowPriority: false }),
       active({ name: "Queued", state: "queued", startedAt: null }),
-      active({ name: "At a prompt", agent: { ...AGENT, waiting: { prompt: "permission", since: at(17, 12, 31) } } }),
+      active({ name: "At a prompt", agent: { ...AGENT, waiting: { prompt: "permission", since: at(17, 12, 31), lines: [] } } }),
       record({ name: "Ended" }),
     ];
     expect(slotHolders(going)).toEqual(["Wiki lint"]);
-  });
-});
-
-describe("what a waiting card shows of the agent's output", () => {
-  it("starts at the step that asks, and drops the blank end", () => {
-    expect(promptLines(["● Read 14 files", "● Moving 14 notes", "", "  Do you want to proceed?", "  ❯ 1. Yes", "", ""])).toEqual(["● Moving 14 notes", "", "  Do you want to proceed?", "  ❯ 1. Yes"]);
-  });
-
-  it("without a marked step, starts at the first line that is not blank, within the last 14", () => {
-    const lines = ["", ...Array.from({ length: 20 }, (_, i) => `line ${i}`)];
-    expect(promptLines(lines)).toEqual(lines.slice(-14));
-    expect(promptLines(["", "", "Press enter to confirm"])).toEqual(["Press enter to confirm"]);
-    expect(promptLines(["", " "])).toEqual([]);
   });
 });

@@ -1,0 +1,7 @@
+{
+  "cols": 80,
+  "rows": 24,
+  "dialog": "\u001b[2J\u001b[H\u001b[1G⏺\u001b[3GBash(git\u001b[12Gmv\u001b[15Gdrafts/*.md\u001b[27Gpublished/)\r\u001b[1B\r\u001b[1B\u001b[1G────────────────────────────────────────────────────────────\r\u001b[1B\u001b[2GBash\u001b[7Gcommand\r\u001b[1B\r\u001b[1B\u001b[4Ggit\u001b[8Gmv\u001b[11Gdrafts/*.md\u001b[23Gpublished/\r\u001b[1B\u001b[4GPublish\u001b[12Gthe\u001b[16Gfinished\u001b[25Gdrafts\r\u001b[1B\r\u001b[1B\u001b[2GDo\u001b[5Gyou\u001b[9Gwant\u001b[14Gto\u001b[17Gproceed?\r\u001b[1B\u001b[2G❯\u001b[4G1.\u001b[7GYes\r\u001b[1B\u001b[4G2.\u001b[7GYes,\u001b[12Gand\u001b[16Gdon't\u001b[22Gask\u001b[26Gagain\u001b[32Gfor\u001b[36Ggit\u001b[40Gmv\u001b[43Gcommands\r\u001b[1B\u001b[4G3.\u001b[7GNo,\u001b[11Gand\u001b[15Gtell\u001b[20GClaude\u001b[27Gwhat\u001b[32Gto\u001b[35Gdo\u001b[38Gdifferently\u001b[50G(esc)\r\u001b[1B\r\u001b[1B\u001b[2GEsc\u001b[6Gto\u001b[9Gcancel",
+  "blinkOff": "\r\u001b[13A \r\u001b[13B",
+  "blinkOn": "\r\u001b[13A⏺\r\u001b[13B"
+}

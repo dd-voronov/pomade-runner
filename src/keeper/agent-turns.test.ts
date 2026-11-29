@@ -20,13 +20,15 @@ const title = (text: string): string => `\x1b]0;${text}\x07`;
 /** Claude Code's permission dialog as it draws it: the question, the options, the footer last. */
 const DIALOG = ["", " Bash command", "   git mv drafts/*.md published/", "", " Do you want to proceed?", " ❯ 1. Yes", "   2. Yes, and don't ask again for git mv", "   3. No, tell Claude what to do differently", "", " Esc to cancel"].join("\r\n");
 
-function recorder(): { handlers: TurnHandlers; done: () => number; worked: () => number; waits: (string | null)[]; highlighted: (string | null)[]; told: string[] } {
+function recorder(): { handlers: TurnHandlers; done: () => number; worked: () => number; waits: (string | null)[]; highlighted: (string | null)[]; told: string[]; prompts: string[][] } {
   let done = 0;
   let worked = 0;
   const waits: (string | null)[] = [];
   const highlighted: (string | null)[] = [];
   /** Everything told, in order. */
   const told: string[] = [];
+  /** The prompt's rows, each time they were told. */
+  const prompts: string[][] = [];
   return {
     handlers: {
       onWorking: () => {
@@ -42,6 +44,7 @@ function recorder(): { handlers: TurnHandlers; done: () => number; worked: () =>
         highlighted.push(option);
         told.push(`wait:${prompt ?? "none"}`);
       },
+      onPromptLines: (lines) => prompts.push(lines),
       onBackground: (going) => told.push(going ? "background" : "back to work"),
       onBackgroundQuestion: () => told.push("question"),
       onWorksAgain: (by) => told.push(by === "working" ? "works again" : "not taken"),
@@ -51,6 +54,7 @@ function recorder(): { handlers: TurnHandlers; done: () => number; worked: () =>
     waits,
     highlighted,
     told,
+    prompts,
   };
 }
 
@@ -89,6 +93,23 @@ const UNNAMED = `\x1b[2J${row(3, " Ready to code?")}${row(5, " ❯ 1. Yes, auto-
 /** Claude Code's Bypass Permissions consent screen, from a real run's output log: drawn before any
  *  title, "❯ No, exit" highlighted. */
 const CONSENT = readFileSync(new URL("../../e2e/fixtures/claude-bypass-consent.txt", import.meta.url), "utf8");
+
+/** A permission dialog drawn as Claude Code draws it — the cursor moved down and back for each row,
+ *  each word to its column — and the two frames of the pending step's "⏺" blinking above it (made up). */
+const DRAWN = JSON.parse(readFileSync(new URL("../../e2e/fixtures/claude-permission-drawn.json", import.meta.url), "utf8")) as { cols: number; rows: number; dialog: string; blinkOff: string; blinkOn: string };
+const DRAWN_ROWS = [
+  "Bash command",
+  "",
+  "  git mv drafts/*.md published/",
+  "  Publish the finished drafts",
+  "",
+  "Do you want to proceed?",
+  "❯ 1. Yes",
+  "  2. Yes, and don't ask again for git mv commands",
+  "  3. No, and tell Claude what to do differently (esc)",
+  "",
+  "Esc to cancel",
+];
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -368,6 +389,82 @@ describe("an agent's turn", () => {
     expect(seen.told).toEqual(["wait:consent", "wait:none"]);
     expect(seen.done()).toBe(0);
     scanner.dispose();
+  });
+
+  describe("the prompt's rows", () => {
+    /** A following as `createAgentTurns` makes it: every chunk pushed, then the scanner read. */
+    function following(cols: number, rows: number): { seen: ReturnType<typeof recorder>; step: (data: string) => Promise<void>; dispose: () => void } {
+      const seen = recorder();
+      const track = turnTracker(seen.handlers);
+      const scanner = new AgentStateScanner({ agent: "claude", cols, rows, idleAfterMs: 10 }, track.onState);
+      return {
+        seen,
+        step: async (data) => {
+          scanner.push(data);
+          await scanner.settled();
+          track.onOutput(scanner.state);
+          await pause(30);
+        },
+        dispose: () => scanner.dispose(),
+      };
+    }
+
+    it("are a permission dialog as the screen shows it, question and options, told once however often the step's mark blinks", async () => {
+      const { seen, step, dispose } = following(DRAWN.cols, DRAWN.rows);
+      await step(title("◐ Working"));
+      await step(DRAWN.dialog + title("✳ Claude Code"));
+      for (let i = 0; i < 3; i++) {
+        await step(DRAWN.blinkOff);
+        await step(DRAWN.blinkOn);
+      }
+      expect(seen.waits).toEqual(["permission"]);
+      expect(seen.prompts).toEqual([DRAWN_ROWS]);
+      dispose();
+    });
+
+    it("are the consent screen from its headline on", async () => {
+      const { seen, step, dispose } = following(100, 30);
+      await step(CONSENT);
+      expect(seen.waits).toEqual(["consent"]);
+      expect(seen.prompts).toHaveLength(1);
+      expect(seen.prompts[0]?.[0]).toBe("WARNING: Claude Code running in Bypass Permissions mode");
+      expect(seen.prompts[0]).toContain("  Yes, I accept");
+      dispose();
+    });
+
+    it("follow a redraw of the same wait — the highlight moved, the next dialog of its kind — which tells no new wait", async () => {
+      const { seen, step, dispose } = following(80, 24);
+      const screen = (dialog: string): string => `\x1b[2J\x1b[H${"─".repeat(80)}\r\n${dialog}`;
+      await step(title("◐ Working"));
+      await step(screen(DIALOG) + title("✳ Claude Code"));
+      const moved = DIALOG.replace(" ❯ 1. Yes", "   1. Yes").replace("   3. No", " ❯ 3. No");
+      await step(screen(moved));
+      await step(screen(moved.replace("git mv drafts/*.md published/", "rm -r drafts/old")));
+      expect(seen.waits).toEqual(["permission"]);
+      expect(seen.prompts.map((lines) => lines.find((line) => line.startsWith("❯")))).toEqual(["❯ 1. Yes", "❯ 3. No, tell Claude what to do differently", "❯ 3. No, tell Claude what to do differently"]);
+      expect(seen.prompts.at(-1)).toContain("  rm -r drafts/old");
+      dispose();
+    });
+
+    it("are an unnamed screen's before the agent worked, which is no wait of the scanner's; its empty prompt then has none", async () => {
+      const { seen, step, dispose } = following(80, 24);
+      await step(`${UNNAMED}${title("✳ Claude Code")}`);
+      expect(seen.waits).toEqual([]);
+      expect(seen.prompts).toEqual([["Ready to code?", "", "❯ 1. Yes, auto-accept edits", "  2. No, keep planning", "", "ctrl-g to edit in Vim"]]);
+      await step(`\x1b[2J${COMPOSER}`);
+      expect(seen.prompts.at(-1)).toEqual([]);
+      dispose();
+    });
+
+    it("are told before the wait they come with, and stand while the screen says nothing of them", () => {
+      const seen = recorder();
+      const order: string[] = [];
+      const track = turnTracker({ ...seen.handlers, onPromptLines: (lines) => order.push(`rows:${lines.join("|")}`), onWaiting: (prompt) => order.push(`wait:${prompt ?? "none"}`) });
+      track.onState({ kind: "waiting", prompt: "trust", lines: ["Trust this folder?"] });
+      track.onOutput({ kind: "unknown" });
+      track.onOutput(QUESTION);
+      expect(order).toEqual(["rows:Trust this folder?", "wait:trust"]);
+    });
   });
 
   describe("after the exit command", () => {

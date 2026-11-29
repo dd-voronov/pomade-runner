@@ -56,6 +56,6 @@ describe("terminalLabel", () => {
   it("is the card's: Open terminal, or Open at the prompt for an agent run waiting for you", () => {
     expect(terminalLabel(run("a"))).toBe("Open terminal");
     expect(terminalLabel(run("a", { agent: { ...agent, waiting: null } }))).toBe("Open terminal");
-    expect(terminalLabel(run("a", { agent: { ...agent, waiting: { prompt: "permission", since: 1 } } }))).toBe("Open at the prompt");
+    expect(terminalLabel(run("a", { agent: { ...agent, waiting: { prompt: "permission", since: 1, lines: [] } } }))).toBe("Open at the prompt");
   });
 });

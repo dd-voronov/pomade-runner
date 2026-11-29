@@ -29,7 +29,7 @@ const AGENT = { agent: "claude", name: "Claude", provider: "claude" as const, mo
 describe("runs in words", () => {
   it("says each state", () => {
     expect(runWords(active)).toBe("running");
-    expect(runWords({ ...active, kind: "agent", agent: { ...AGENT, waiting: { prompt: "permission", since: 2 } } })).toBe("waiting for you");
+    expect(runWords({ ...active, kind: "agent", agent: { ...AGENT, waiting: { prompt: "permission", since: 2, lines: [] } } })).toBe("waiting for you");
     expect(runWords({ ...active, kind: "agent", agent: { ...AGENT, background: "idle" } })).toBe("running · waiting for the agent's background work");
     expect(runWords({ ...queued, waits: { kind: "previous-run" } })).toBe("queued · after the previous run");
     expect(runWords({ ...queued, waits: { kind: "keeper" } })).toBe("queued · a fresh keeper, after the runs going");
@@ -209,7 +209,7 @@ describe("isRunsReport", () => {
 
   it("checks a runs report's shape", () => {
     const report = {
-      active: [active, { ...active, kind: "agent", agent: { ...AGENT, waiting: { prompt: "trust", since: 2 }, waitedMs: 5 } }],
+      active: [active, { ...active, kind: "agent", agent: { ...AGENT, waiting: { prompt: "trust", since: 2, lines: [] }, waitedMs: 5 } }],
       nextUp: [{ job: "a", name: "A", project: null, at: 5, held: true }],
       jobs: [{ job: "a", next: null, finished: true, last: record, held: false }],
       needsYou: [
@@ -236,6 +236,8 @@ describe("isRunsReport", () => {
       { ...report, needsYou: [{ ...report.needsYou[3], startedAt: null }] },
       { ...report, needsYou: [{ ...report.needsYou[4], prompt: "other" }] },
       { ...report, active: [{ ...active, agent: { ...AGENT, waiting: { prompt: "permission" } } }] },
+      { ...report, active: [{ ...active, agent: { ...AGENT, waiting: { prompt: "permission", since: 2 } } }] },
+      { ...report, active: [{ ...active, agent: { ...AGENT, waiting: { prompt: "permission", since: 2, lines: [3] } } }] },
       { ...report, active: [{ ...active, agent: { ...AGENT, waitedMs: null } }] },
       { ...report, switch: { position: "off", since: null } },
       { ...report, switch: undefined },

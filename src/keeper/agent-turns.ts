@@ -5,8 +5,11 @@
 // Bypass Permissions consent, which comes before the agent sets any title. Its question
 // form is such a prompt, told with the option it highlights, each question once; so is a screen
 // the scanner does not name once the agent has worked (the scanner's `unknown` wait: the idle title
-// over anything but the agent's empty prompt). The agent working is told too: an agent that never
-// does waits for the person at a screen no scanner names (`runs.ts`). A turn that ends with
+// over anything but the agent's empty prompt). The rows of the screen it is stopped at — the
+// scanner's `waiting.lines` — are told whenever they change, an unnamed screen's before the agent
+// worked too, and read again after every piece of output: the scanner reports a wait once, and a
+// redraw of it (a moved highlight, a next dialog of the same kind) only shows in its state. The agent
+// working is told too: an agent that never does waits for the person at a screen no scanner names (`runs.ts`). A turn that ends with
 // background work going — a shell the agent left running — is not done: the run is told, and waits
 // for the work; the agent goes on by itself once it ends. When the turn completes — the agent was
 // working and is idle at its empty prompt (the scanner reports idle only there) with no background
@@ -66,6 +69,9 @@ export interface TurnHandlers {
    *  only — but every question of its question form, with the option the form highlights
    *  (`highlighted`; `null` when none is). */
   onWaiting(prompt: PersonPrompt | null, highlighted: string | null): void;
+  /** The rows of the screen it is stopped at, as the screen shows them, when they change — before
+   *  the `onWaiting` that comes with them; `[]` while there are none to show. */
+  onPromptLines(lines: string[]): void;
   /** Its turn ended with background work going, or it stayed with that work after declining the
    *  exit (`true`); it works again (`false`). Told on a change only. */
   onBackground(going: boolean): void;
@@ -82,9 +88,9 @@ export interface TurnHandlers {
  *  that command with its background-work question (`asked`). */
 type Phase = "before" | "turn" | "background" | "exit" | "asked";
 
-/** A turn's progress as the scanner reports it (`onState`), and the screen a fresh snapshot shows
- *  once read (`onScreen`): a prompt is a wait until the agent works or idles again, or a screen
- *  shows none; a screen the scanner does not name is a wait only once the agent has worked (before,
+/** A turn's progress as the scanner reports it (`onState`), the screen a fresh snapshot shows once
+ *  read (`onScreen`) and the screen after further output (`onOutput`), which tells only the prompt's
+ *  rows: a prompt is a wait until the agent works or idles again, or a screen shows none; a screen the scanner does not name is a wait only once the agent has worked (before,
  *  `runs.ts` gives it time to start). The turn is done once the agent went from working to idle
  *  with no background work — at once, or once that work ended — and a prompt pending is never idle.
  *  After the exit command, the agent's moment of work is the command's, not a new turn — unless it
@@ -93,11 +99,21 @@ type Phase = "before" | "turn" | "background" | "exit" | "asked";
  *  after it is back to waiting for the turn's end. The first snapshot's screen without a prompt is
  *  told even with no wait known: the run followed afresh may keep one from before — a prompt
  *  answered while the scheduler was down. */
-export function turnTracker(handlers: TurnHandlers): { onState(state: AgentState): void; onScreen(state: AgentState): void } {
+export function turnTracker(handlers: TurnHandlers): { onState(state: AgentState): void; onScreen(state: AgentState): void; onOutput(state: AgentState): void } {
   let phase: Phase = "before";
   let sawWorking = false;
   let waiting: PersonPrompt | null = null;
   let screened = false;
+  /** The prompt's rows last told; `null` before the first. */
+  let told: string | null = null;
+  /** Tell the rows of the screen a state shows the agent stopped at. Idle before it ever worked is
+   *  its empty prompt: no rows. Any other state says nothing of them, and the last ones stand. */
+  const show = (state: AgentState): void => {
+    const lines = state.kind === "waiting" && state.prompt !== "background" ? state.lines : state.kind === "idle" && !sawWorking ? [] : null;
+    if (lines === null || lines.join("\n") === told) return;
+    told = lines.join("\n");
+    handlers.onPromptLines(lines);
+  };
   /** Running while the agent works after the exit command: it then works again. */
   let again: ReturnType<typeof setTimeout> | undefined;
   const wait = (prompt: PersonPrompt | null): void => {
@@ -110,7 +126,9 @@ export function turnTracker(handlers: TurnHandlers): { onState(state: AgentState
     handlers.onWorksAgain(by);
   };
   return {
+    onOutput: show,
     onState(state) {
+      show(state);
       if (state.kind !== "working") {
         clearTimeout(again);
         again = undefined;
@@ -210,6 +228,7 @@ export function createAgentTurns(options: { socketPath: string; log: Log }): Age
           log(prompt === null ? `session ${session}: no prompt waits any more` : `session ${session}: the agent waits at a ${prompt} prompt${highlighted === null ? "" : ` (highlighted: ${highlighted})`}`);
           handlers.onWaiting(prompt, highlighted);
         },
+        onPromptLines: (lines) => handlers.onPromptLines(lines),
         onBackground(going) {
           log(going ? `session ${session}: the agent is idle with background work going` : `session ${session}: the agent works again`);
           handlers.onBackground(going);
@@ -224,6 +243,14 @@ export function createAgentTurns(options: { socketPath: string; log: Log }): Age
         },
       });
       const screen: { scanner: AgentStateScanner | null } = { scanner: null };
+      const feed = (data: string): void => {
+        const scanner = screen.scanner;
+        if (scanner === null) return;
+        scanner.push(data);
+        void scanner.settled().then(() => {
+          if (screen.scanner === scanner) track.onOutput(scanner.state);
+        });
+      };
       const follower = followSession(
         { socketPath: options.socketPath, app: APP_ID, session },
         {
@@ -238,8 +265,8 @@ export function createAgentTurns(options: { socketPath: string; log: Log }): Age
               if (screen.scanner === scanner) track.onScreen(scanner.state);
             });
           },
-          onDelta: (data) => screen.scanner?.push(data),
-          onOutput: (data) => screen.scanner?.push(data),
+          onDelta: feed,
+          onOutput: feed,
           onResized: (cols, rows) => screen.scanner?.resize(cols, rows),
           onExit() {
             screen.scanner?.dispose();

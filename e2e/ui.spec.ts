@@ -1925,7 +1925,7 @@ test.describe("the Jobs view", () => {
       kind: "agent",
       run: "20261117-130100-cccccc",
       session: "run:summary:20261117-130100-cccccc",
-      agent: { agent: "claude", name: "claude", provider: "claude", mode: "normal", modeName: "Normal", sessionId: null, cwd: "/fake/workspace", startedAt: new Date(now).toISOString(), exit: "/exit", exitSentAt: null, worked: true, waiting: { prompt: "permission", since: now - 60_000 }, waitedMs: 0, background: null, answered: [], workedOn: false },
+      agent: { agent: "claude", name: "claude", provider: "claude", mode: "normal", modeName: "Normal", sessionId: null, cwd: "/fake/workspace", startedAt: new Date(now).toISOString(), exit: "/exit", exitSentAt: null, worked: true, waiting: { prompt: "permission", since: now - 60_000, lines: [] }, waitedMs: 0, background: null, answered: [], workedOn: false },
     };
     const queued: ActiveRun = { ...base, job: "mount", name: "Mount drive", run: "20261117-130300-dddddd", state: "queued", startedAt: null, session: null, log: null, waits: { kind: "slot", ahead: 1 } };
     const report = (active: ActiveRun[]): RunsReport => ({ active, nextUp: [], jobs: [], needsYou: [], switch: { position: "running", since: null }, heldRuns: 0 });
@@ -4706,9 +4706,10 @@ test.describe("agent jobs", () => {
       limitHit: null,
       warnedAt: null,
       warningDismissed: false,
-      agent: { ...done.agent!, exitSentAt: null, waiting: { prompt: "permission", since: Date.now() - 60_000 }, waitedMs: 0 },
+      agent: { ...done.agent!, exitSentAt: null, waiting: { prompt: "permission", since: Date.now() - 60_000, lines: ["Bash command", "  git mv a b", "", "Do you want to proceed?", "❯ 1. Yes", "  3. No", "", "Esc to cancel"] }, waitedMs: 0 },
     };
-    const output = ["● Read 14 files", "● Moving 14 notes", "", "  Bash command", "  git mv a b", "", "  Do you want to proceed?", "  ❯ 1. Yes", "  3. No", "", "  Esc to cancel", ""].join("\r\n");
+    // The run's output ends in a blinking step mark: the box shows the wait's rows, not the output.
+    const output = "● Read 14 files\r\n\r⏺";
     await start(page, { route: "history" });
     await page.evaluate(([a, o]) => window.setRuns({ report: { active: [a], nextUp: [], jobs: [], needsYou: [], switch: { position: "running", since: null }, heldRuns: 0 }, history: [], output: o }), [waiting, output] as const);
     const row = app(page).locator('[data-testid="history-row"][data-job="morning-summary"]');
@@ -4718,7 +4719,7 @@ test.describe("agent jobs", () => {
     await expect(dialog).toHaveAttribute("data-tone", "warning");
     await expect(app(page).getByTestId("run-result")).toHaveText("Waiting for you");
     await expect(dialog.getByTestId("run-waits")).toHaveText("The agent stopped at a permission prompt and waits for your answer.");
-    await expect(dialog.getByTestId("run-prompt")).toHaveText("● Moving 14 notes\n \n  Bash command\n  git mv a b\n \n  Do you want to proceed?\n  ❯ 1. Yes\n  3. No\n \n  Esc to cancel");
+    await expect(dialog.getByTestId("run-prompt")).toHaveText("Bash command\n  git mv a b\n \nDo you want to proceed?\n❯ 1. Yes\n  3. No\n \nEsc to cancel");
     await expect(dialog).toContainText("The time limit is paused while it waits.");
     await expect(dialog.getByTestId("dialog-foot").getByRole("button")).toHaveText(["Open at the prompt", "Stop run", "Edit job"]);
     await shoot(page, "agent-card-waiting");

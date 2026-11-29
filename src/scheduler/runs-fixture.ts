@@ -227,6 +227,11 @@ export class FakeTurns implements AgentTurns {
     this.followed.get(session)?.onWaiting(prompt, highlighted);
   }
 
+  /** The screen the agent of `session` is stopped at shows `lines`. */
+  shows(session: string, lines: string[]): void {
+    this.followed.get(session)?.onPromptLines(lines);
+  }
+
   /** The agent of `session` is idle with background work going (`true`), or works again (`false`). */
   background(session: string, going: boolean): void {
     this.followed.get(session)?.onBackground(going);

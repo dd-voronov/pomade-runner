@@ -465,6 +465,8 @@ export function createRuns(options: RunsOptions): Runs {
   const lookedUp = new Map<string, number>();
   /** Agent runs followed by this scheduler: by session, since when (epoch ms, the scheduler's clock). */
   const followedSince = new Map<string, number>();
+  /** By session: the rows of the screen its agent is stopped at, as its following last told them. */
+  const promptLines = new Map<string, string[]>();
   /** Whether Runner is opening Pomade for the agent runs that wait for it. */
   let opening = false;
   /** Set by `close()`: an opening that ends later changes nothing. */
@@ -1093,6 +1095,7 @@ export function createRuns(options: RunsOptions): Runs {
       onWorking: () => void inLane(async () => working(job, id)),
       onTurnDone: () => void inLane(async () => endTurn(job, id)),
       onWaiting: (prompt, highlighted) => void inLane(async () => (prompt === "question" && answer(job, id, highlighted) ? undefined : waitAt(job, id, prompt))),
+      onPromptLines: (lines) => void inLane(async () => showPrompt(job, id, lines)),
       onBackground: (going) => void inLane(async () => backgroundWork(job, id, going)),
       onBackgroundQuestion: () => void inLane(async () => declineExit(job, id)),
       onWorksAgain: (by) => void inLane(async () => (by === "working" ? worksOn(job, id) : notTaken(job, id))),
@@ -1141,6 +1144,19 @@ export function createRuns(options: RunsOptions): Runs {
     log(`run ${job} ${id}: the agent did not take ${run.agent.exit}: it waits at a prompt; following its turn`);
   }
 
+  /** The rows of the screen an agent run's agent is stopped at, as they are now: kept for a wait
+   *  still to come, and put on the one the run is in. */
+  function showPrompt(job: string, id: string, lines: string[]): void {
+    const run = active.find((candidate) => candidate.job === job && candidate.run === id && candidate.state === "running");
+    if (run?.agent == null || run.session === null) return;
+    promptLines.set(run.session, lines);
+    const wait = run.agent.waiting;
+    if (wait === null || wait.lines.join("\n") === lines.join("\n")) return;
+    wait.lines = lines;
+    save();
+    options.onChange();
+  }
+
   /** An agent run's wait for the person came (`prompt`) or went (`null`): it waits for you — a
    *  Needs-you item and a notice — or goes on, its wait left out of its time limit. A wait that
    *  turns into another is one wait. A screen without a prompt does not end a `not-started` wait:
@@ -1158,7 +1174,7 @@ export function createRuns(options: RunsOptions): Runs {
       log(`run ${job} ${id}: ${wait.prompt === "not-started" ? "the agent started working" : "answered"}; the agent goes on`);
     } else {
       if (wait?.prompt === prompt) return;
-      agent.waiting = { prompt, since: wait?.since ?? at };
+      agent.waiting = { prompt, since: wait?.since ?? at, lines: promptLines.get(run.session ?? "") ?? [] };
       log(`run ${job} ${id}: waiting for you — ${WAIT_WORDS[prompt]}`);
       if (wait === null) options.post(waitingNotice(run, prompt));
     }
@@ -1331,6 +1347,7 @@ export function createRuns(options: RunsOptions): Runs {
         options.turns.unwatch(run.session);
         exitDeadlines.delete(run.session);
         followedSince.delete(run.session);
+        promptLines.delete(run.session);
         lookedUp.delete(run.session);
       }
       if (session !== undefined) await forget(session.id);

@@ -298,20 +298,3 @@ export function waitsSentence(waits: Waits | null, now: number, going: readonly 
 
 /** A job kind's name: the card icon's tooltip. */
 export const KIND_WORDS: Record<JobKind, string> = { service: "Service", script: "Script", agent: "Agent", git: "Git" };
-
-/** How many lines from the end of an agent run's output its waiting card looks at for the prompt. */
-const PROMPT_LINES = 14;
-
-/** The step an agent CLI marks with its bullet ("● Moving 14 notes…"): the one that asked. */
-const AGENT_STEP = /^\s*[●⏺•]/;
-
-/** What a waiting card shows of an agent's output (plain lines): of the last `PROMPT_LINES`, from
- *  the last step the agent marked — the one that asks — else from the first that is not blank. */
-export function promptLines(lines: readonly string[]): string[] {
-  const end = lines.slice(-PROMPT_LINES);
-  while (end.length > 0 && (end.at(-1) ?? "").trim() === "") end.pop();
-  let first = -1;
-  for (let i = end.length - 1; i >= 0 && first === -1; i--) if (AGENT_STEP.test(end[i] ?? "")) first = i;
-  if (first === -1) first = end.findIndex((line) => line.trim() !== "");
-  return first === -1 ? [] : end.slice(first);
-}

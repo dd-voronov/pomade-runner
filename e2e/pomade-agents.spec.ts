@@ -445,6 +445,7 @@ test.describe("agent runs in Pomade", () => {
       await openRunnerTab(runRoute("bypass", waiting?.run ?? ""));
       await expect(tab().getByTestId("run-result")).toHaveText("Waiting for you");
       await expect(tab().getByTestId("run-waits")).toHaveText('Claude asks you to accept its Bypass Permissions mode — Full autonomy — for this agent profile, once. Pick "Yes, I accept" in its terminal and the run goes on; "No, exit" ends it.');
+      await expect(tab().getByTestId("run-prompt")).toContainText("WARNING: Claude Code running in Bypass Permissions mode");
       await expect(tab().getByTestId("run-prompt")).toContainText("Yes, I accept");
       await shoot(page, "pomade-consent-card");
 
@@ -708,6 +709,52 @@ test.describe("agent runs in Pomade", () => {
       const [record] = await history("plan");
       expect(record).toMatchObject({ state: "done", exitCode: 0 });
       expect((await agents.session(record?.agent?.sessionId ?? "")).lastMessage).toBe("**Done.** After the plan: Plan the tidy-up. [unknown-dialog]");
+    });
+
+    test("T-058 · at a permission prompt drawn by cursor moves under a blinking step mark, Waiting at shows the question and its options, unchanged while it waits", async () => {
+      await writeFile(join(folders.workspace, "Apps/pomade-runner/jobs/drawn.md"), agentJob("Publish drafts", "claude", "Publish the drafts. [ask-drawn]", "time-limit: 30m\n"));
+      expect((await run(join(folders.home, "bin", "pomade-runner"), ["run", "drawn"], { env: cleanEnv({ HOME: user }), cwd: tmp })).stderr).toBe("");
+      await expect.poll(async () => (await going("drawn"))?.agent?.waiting?.prompt, { timeout: 15_000 }).toBe("permission");
+      const waiting = await going("drawn");
+      await openRunnerTab(runRoute("drawn", waiting?.run ?? ""));
+      const box = tab().getByTestId("run-prompt");
+      const dialog = [
+        "Bash command",
+        "",
+        "  git mv drafts/*.md published/",
+        "  Publish the finished drafts",
+        "",
+        "Do you want to proceed?",
+        "❯ 1. Yes",
+        "  2. Yes, and don't ask again for git mv commands",
+        "  3. No, and tell Claude what to do differently (esc)",
+        "",
+        "Esc to cancel",
+      ]
+        .map((row) => row || " ")
+        .join("\n");
+      await expect(box).toBeVisible();
+      // Every text the box takes over several blinks of the mark, each change of the card seen.
+      const shown = await tab()
+        .getByTestId("run-dialog")
+        .evaluate(
+          (card) =>
+            new Promise<string[]>((resolve) => {
+              const text = (): string => card.querySelector('[data-testid="run-prompt"]')?.textContent ?? "(no box)";
+              const seen = new Set([text()]);
+              const observer = new MutationObserver(() => seen.add(text()));
+              observer.observe(card, { subtree: true, childList: true, characterData: true });
+              setTimeout(() => {
+                observer.disconnect();
+                resolve([...seen]);
+              }, 3000);
+            }),
+        );
+      expect(shown).toEqual([dialog]);
+      expect((await going("drawn"))?.agent?.waiting?.lines.join("\n")).toContain("Do you want to proceed?");
+      await shoot(page, "T-058-permission-card");
+      await answerInTab("drawn", "Waiting for approval at a permission prompt.", "T-058-permission", ["1"]);
+      expect((await history("drawn"))[0]).toMatchObject({ state: "done", agent: { waiting: null } });
     });
 
     test("5 · in Full autonomy Runner answers the question form with the highlighted option — no wait — and the card says what it answered", async () => {
