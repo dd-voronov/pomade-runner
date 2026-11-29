@@ -2,8 +2,9 @@
 // environment, and running a program to its end.
 
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 
 export const REPO = resolve(import.meta.dirname, "../..");
@@ -18,14 +19,34 @@ export function removeDir(dir: string): Promise<void> {
   return rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
 
-/** This process's environment without any `POMADE_*` variable — a run started from a Pomade
- *  terminal must not reach that Pomade — plus `extra`. */
+/** Inherited variables that point at the person's own places: a Pomade terminal's, an agent
+ *  session's, git's and the shell's. */
+const INHERITED = /^(POMADE_|CLAUDE|ANTHROPIC_|CODEX_|XDG_|GIT_|ZDOTDIR$)/;
+
+let sharedHome: string | null = null;
+
+/** The home of a test process that names none: one throwaway folder per test worker. */
+function throwawayHome(): string {
+  if (sharedHome !== null) return sharedHome;
+  const home = mkdtempSync(join(tmpdir(), "pr-home-"));
+  process.on("exit", () => rmSync(home, { recursive: true, force: true }));
+  sharedHome = home;
+  return home;
+}
+
+/** The environment of every process a spec starts: this process's without what points at the
+ *  person's places, a throwaway `HOME` and `/bin/sh` as the shell, plus `extra`. No test runs on
+ *  the person's data: their home folder is refused. */
 export function cleanEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith("POMADE_")) env[key] = value;
+    if (value !== undefined && !INHERITED.test(key)) env[key] = value;
   }
-  return { ...env, ...extra };
+  const result: Record<string, string> = { ...env, HOME: throwawayHome(), SHELL: "/bin/sh", ...extra };
+  if (resolve(result.HOME ?? "") === resolve(userInfo().homedir)) {
+    throw new Error("A test process must not run with the person's home folder.");
+  }
+  return result;
 }
 
 export interface Finished {
