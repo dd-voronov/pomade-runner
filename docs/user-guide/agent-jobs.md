@@ -133,7 +133,8 @@ agent that has not started working 20 seconds into its run.
   goes on — an agent that has not started goes on once it works. The notice does the same.
 - While it waits, the run's **time limit pauses** and it holds no low-priority slot, so a forgotten
   prompt does not hold back other jobs. The long-run warning pauses too.
-- The result card of a waiting run shows what it waits at ("Waiting at") and "The time limit is paused
+- The result card of a waiting run shows the prompt as the agent's screen draws it ("Waiting at"; no
+  box while there are no rows to show) and "The time limit is paused
   while it waits." For a question it says "The agent asks you a question and waits for you to pick an
   option."; for the consent, "Claude asks you to accept its Bypass Permissions mode — Full autonomy — for
   this agent profile, once. Pick "Yes, I accept" in its terminal and the run goes on; "No, exit" ends

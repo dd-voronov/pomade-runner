@@ -91,7 +91,7 @@ waiting run's amber. **Edit job** ends every card.
 | Git, ended | each repo with its commit hash and steps; a failed repo's line ends with `Open in Git` | `View output` · `Run again` |
 | Agent, ended | a failed run's reason; the agent's **Last message**. A run whose turn ended without an answer ("The agent's turn ended without an answer") shows **Last lines**, the agent's screen, in place of a message. A run whose agent never started a session says "The agent never started a session." In Full autonomy, a line "Runner answered: <option>" for each question form Runner answered itself | `Open session` (not for a run that never started a session) · `View output` · `Run again` |
 | Running | **Latest output**, followed while it runs. An agent run waiting for its agent's background work says first: "The agent’s turn is over, but work it started in the background still goes. Runner waits for that work: the agent goes on once it ends, and the run is done when the agent is. The time limit keeps counting." Under it, "Runner answered: <option>" for each question form Runner answered in Full autonomy | `Open terminal` · `Stop run` |
-| Agent, waiting for you | what it waits at — a permission prompt, the folder's trust, its question ("The agent asks you a question and waits for you to pick an option."), Claude's consent to Full autonomy for its agent profile, a screen Runner does not know — and **Waiting at**: the end of its output | `Open at the prompt` · `Stop run` |
+| Agent, waiting for you | what it waits at — a permission prompt, the folder's trust, its question ("The agent asks you a question and waits for you to pick an option."), Claude's consent to Full autonomy for its agent profile, a screen Runner does not know — and **Waiting at**: the prompt as the agent's screen draws it, kept current as the highlight moves or another dialog follows (no box while the screen shows no rows) | `Open at the prompt` · `Stop run` |
 | Queued | what it waits for, in a sentence | `Run now` |
 | Missed, waiting for you | when it was due — "This job missed 4 runs, 17:40–17:46." for more than one — and that its policy is "Wait for me" | `Run now` · `Run at…` · `Skip`; for more than one `Run once` · `Run all 4` · `Run at…` · `Skip` |
 | Skipped or missed | why it never started | `Run now` |
@@ -102,7 +102,13 @@ waiting run's amber. **Edit job** ends every card.
 "<job> started · trigger “manual”" (or "queued"). A run no longer in History opens a card that says so.
 
 A card's **Last lines** and **Latest output** show the same colours and bold; the notices, the
-`Waiting at` lines and `pomade-runner history` show the text alone.
+`Waiting at` rows and `pomade-runner history` show the text alone.
+
+**Waiting at** shows a dialog from its question down to its footer ("Do you want to proceed?" … "Esc to
+cancel"). At a screen Runner does not know — a login, a first-run step — it shows the screen's last 12 rows.
+It is the agent's screen, not the end of the run's output: lines the agent printed above the prompt are
+not in it. Before Codex has drawn its dialog, or at a screen with no window title, there are no rows and
+no box.
 
 **Open in Git** takes you to the failed repo in Pomade's Git panel, where a conflict is resolved: in the
 job's own project when its folder holds the repo, else in the first project that holds it, else in the
@@ -179,4 +185,4 @@ third line only for news ("waiting for port 5173", "restarted 3× · last crash 
 its file", "waiting for the agent's background work" on a run whose agent's background work goes). A queued run says what it waits for: "queued · at Wed 23:00", "queued · held · Pause all",
 "queued · warm-up until 08:32", "queued · after the previous run", "queued · opening Pomade", "queued · a fresh keeper, after the runs going" (an agent run, while Runner replaces a keeper that lost the macOS keychain).
 
-Tickets: T-008, T-012, T-016, T-037, T-038, T-040, T-044, T-045, T-047, T-050, T-051.
+Tickets: T-008, T-012, T-016, T-037, T-038, T-040, T-044, T-045, T-047, T-050, T-051, T-058.

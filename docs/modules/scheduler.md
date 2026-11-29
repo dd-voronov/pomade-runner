@@ -101,7 +101,9 @@ keep true.
   missed ones are records. A queued run waits for one of: its time, the switch, the warm-up, the job's
   previous run, Pomade (an agent run), a fresh keeper (an agent run), a slot — in that order
   (`queue.ts`, `Waits`). Agent runs (`agent-runs.ts` for the rules, the launch in `runs.ts`) and git
-  runs (`git-runs.ts`) are script runs with their own command and end.
+  runs (`git-runs.ts`) are script runs with their own command and end. A git job's repos are passed to
+  `pomade-git` as the job file writes them; which repo an entry names, and so which of a run's
+  results is a repo's, is told by path ("Repos of a git job" in [`ARCHITECTURE.md`](../ARCHITECTURE.md)).
 - **Agent runs** — started in a keeper that reaches the macOS keychain: before the launch the
   scheduler runs the keychain check (`Sessions.checkKeychain`, `keychain.ts`); a keeper that fails it is
   replaced (`replaceKeeper`) and checked again. While other runs are going the agent run stays queued,
@@ -120,7 +122,16 @@ keep true.
     working `NOT_STARTED_MS` (20 s, its waits left out; as long again after a scheduler restart) into
     the run and waits at no prompt the scanner names, a login or onboarding screen. Only the agent
     working ends a `not-started` wait. The run holds no low-priority slot meanwhile, its time limit
-    is paused, and it is a Needs-you item and a notice (`WAIT_WORDS`, `WAIT_NOTICES`);
+    is paused, and it is a Needs-you item and a notice (`WAIT_WORDS`, `WAIT_NOTICES`). A wait keeps
+    the rows of the screen the agent is stopped at, as the screen draws them (`AgentWait.lines`, the
+    scanner's `waiting.lines`; `[]` when none are read). `turnTracker` (`keeper/agent-turns.ts`) tells
+    them (`onPromptLines`) whenever they change, with the state that shows them and again after every
+    piece of the agent's output once the scanner has settled — a moved highlight or a next dialog of
+    the same kind is a redraw of one wait, which the scanner reports once; an idle screen before the
+    agent worked tells `[]`, any other state leaves the last rows standing. `runs.ts` keeps the rows
+    by session (`promptLines`), puts them on a wait when it begins and replaces them on the wait it is
+    in (`showPrompt`), and drops them with the session; a record without rows reads as `[]`
+    (`withAgentDefaults`);
   - *a question form answered* (`answer`, `AgentRun.answered`) — in Full autonomy (`FULL_AUTONOMY_MODE`)
     Runner presses Enter on the option the form highlights, once per question, and keeps the option
     on the run's agent and in the log; no wait, no item, no notice. With no option highlighted, one
@@ -180,7 +191,7 @@ keep true.
 | `chains.ts` | which jobs a finished run fires; the result a chain sees (none for a service event) |
 | `loop-guard.ts` | the firing count per job, the pause, Resume |
 | `agent-runs.ts` | an agent run's rules (pure): what its session runs, how its end reads — an unanswered turn and background work left included —, which session the lookup by folder and start time picks, the line of a failed run's screen that is its error (`agentErrorLine`), the time an agent has to start working (`NOT_STARTED_MS`; `POMADE_RUNNER_NOT_STARTED_MS` in tests), the question form's free-text rows Runner never answers (`FREE_TEXT_OPTIONS`), the keychain failure's reason |
-| `git-runs.ts` | a git run's command line (the repos in the job file's order), its end read with `pomade-git`'s result, its lines per repo, the `jobs.forRepo` answer; a pull's line says what it got — "pulled · 2 commits", "pulled · up to date" — from its step's `commits` (`gitRepoLine`) |
+| `git-runs.ts` | a git run's command line (the repos in the job file's order), its end read with `pomade-git`'s result, its lines per repo, the `jobs.forRepo` answer (`repoJobs`: a job targets a repo when an entry names it — by name, by absolute path, or by a path from the workspace root as recorded or resolved, `entryNames` in `src/jobs/repo-entry.ts`, `workspaces` made in `scheduler.ts`; a run's result is the repo's by its path, one with no path by the entry it names, else the run's own result); a pull's line says what it got — "pulled · 2 commits", "pulled · up to date" — from its step's `commits` (`gitRepoLine`) |
 | `history.ts` | history records and the output logs, a record's last lines kept with their colours and bold: appending, replacing a crash window's record in place (`put`), reading a page of records (`HistoryRecords`: a `HistoryPage` without its held rows, which `runs.ts` knows), the event that ended a service session (`sessionEnd`), retention, moving a log into the records folder |
 | `records-move.ts` | the one-time move of the records from the state folder into the workspace |
 | `renamed.ts` | `renamed.json`: old job id → new id after a project move; a job's history takes in every id it had |
@@ -193,7 +204,7 @@ keep true.
 | `workspace-follow.ts` | waiting for a workspace, starting again on another |
 | `terminal-text.ts` | a run's output as lines of styled spans: the colours and bold kept in the app's palette, every other terminal code removed, a line rewritten with `\r` as it ended (`outputLines`); the plain lines (`plainLines`, `plainLine`), a line as SGR codes for the record (`styledText`), a line cut with "…" (`cutLine`) |
 | `run-events.ts` | the payloads of `run.started` and `run.finished`, agent fields included — the run's `terminal`, its keeper session |
-| `model.ts` | the shared model of runs (`AgentRun`: `worked`, `workedOn`, `waiting`, `background`, `answered`), history records and their `ServiceEvent`, Needs you, the switch, and their words (`runTriggerWords`, `hookCauseWords`, `waitsWords`, `runWords`, `serviceEventWords`, `pulledWords`, `missedRunsWords`, `heldRunsWords`, `heldRowWords`), `HeldRun` and `HistoryPage.held` |
+| `model.ts` | the shared model of runs (`AgentRun`: `worked`, `workedOn`, `waiting` with its `lines`, `background`, `answered`), history records and their `ServiceEvent`, Needs you, the switch, and their words (`runTriggerWords`, `hookCauseWords`, `waitsWords`, `runWords`, `serviceEventWords`, `pulledWords`, `missedRunsWords`, `heldRunsWords`, `heldRowWords`), `HeldRun` and `HistoryPage.held` |
 | `clock.ts` | the `Clock`, the tick length, the test overrides `POMADE_RUNNER_TICK_MS`, `POMADE_RUNNER_CLOCK`, `POMADE_RUNNER_CLOCK_RATE` |
 | `log.ts` | one timestamped line per event on stdout (`<userData>/app-logs/pomade-runner/backend.log`) |
 | `control/protocol.ts` | the control protocol both sides import: methods, versions, shapes |
@@ -227,6 +238,8 @@ keep true.
   check never replaces a keeper while a run is going.
 - An agent run that waits for the person (a prompt, the consent, `not-started`) has its wait left out of its time limit and holds no
   low-priority slot; one that waits for the agent's background work has and holds both.
+- A wait carries the rows of the screen it is at; a redraw of the screen changes them, not the wait.
+- A git result is a repo's by its path, never by a name two repos share.
 - The exit command is typed only on the scanner's `idle`, the agent's empty prompt; a screen that is not
   one is never typed into except by Runner's answer to a question form in Full autonomy.
 - A service event is written once per happening: Stop's and a chain's stop are not written again when
@@ -245,6 +258,10 @@ Unit (vitest), beside the files: `agent-runs`, `chains`, `clock`, `login-session
 `settings-file`, `terminal-text`, `triggers`, `workspace-follow`. E2E: `background`, `runs`, `load`, `chains`, `git`,
 `services` (processes, Pomade closed); `pomade`, `pomade-hooks`, `pomade-agent-hooks`, `pomade-agents`,
 `pomade-agents-real`, `pomade-open`, `pomade-load`, `pomade-git`, `pomade-lifetimes` (a real Pomade).
+
+Every process a spec starts runs on a throwaway `HOME` and a clean environment (`cleanEnv`,
+`e2e/support/env.ts`): nothing the person's own places name is inherited, and the person's home
+folder is refused.
 
 Environment seams of the scheduler process, for tests: `POMADE_RUNNER_TICK_MS`, `POMADE_RUNNER_CLOCK`,
 `POMADE_RUNNER_CLOCK_RATE` (`clock.ts`), `POMADE_RUNNER_QUIT_GRACE_MS` (Pomade's quit grace),

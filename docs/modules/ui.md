@@ -106,7 +106,13 @@ output tab, job form, deleting a job, help) — this page is the code map and wh
   (`WAITING_TEXT` in `panelWords.ts`: "Waiting for your answer to its question.", "Waiting for you to
   accept Full autonomy for its agent profile.", "Waiting at a screen Runner does not know.") and its
   help (`WAITING_HELP`: `need.approval`, `need.question`, `need.consent`, `need.unknown`,
-  `need.notstarted`). The consent's sentence names Claude's Bypass Permissions mode — Full
+  `need.notstarted`). **Waiting at** (`WaitingBody`, `run-prompt`) draws the wait's own rows,
+  `ActiveRun.agent.waiting.lines` — what the scanner reads off the agent's screen: a dialog from its
+  top to its footer, or the last 12 rows of a screen it does not name — and reads no run output. The
+  rows follow the screen (the scheduler tells them whenever they change), so a moved highlight shows;
+  with `lines` empty (Codex's "Action Required" title before its dialog is drawn, an agent at a
+  screen before it set a window title, a wait kept by an older build) the box is left out and the
+  sentence stands alone. The consent's sentence names Claude's Bypass Permissions mode — Full
   autonomy — and says to pick "Yes, I accept" in the terminal; the `not-started` sentence lists a
   login and a first-run step. A run's `agent.answered` — the options Runner picked at the agent's question
   forms in Full autonomy — is one line each, "Runner answered: <option>" (`Answered`, `run-answered`),
@@ -151,15 +157,29 @@ output tab, job form, deleting a job, help) — this page is the code map and wh
 - **The Git form's repository picker** (`form/RepoPicker.tsx`, the pure math in `form/repoList.ts`):
   the workspace's repos (`useRepos`, live) as checkboxes in a box, grouped by top folder — Top level
   first, the rest by name, each group's repos by name with their path ("workspace root" for the root's
-  own repo) — each group head with a checkbox for its shown repos (mixed while some are picked) and
+  own repo). A row is one repo, known by its root: two repos of one name are two rows, told apart by
+  their paths, each picked and cleared alone, and counted once in "N of M selected" and its group's
+  "n of m"; an entry of the file picks the rows it names (`pickedRepos`, over `reposNamed` in
+  `src/jobs/repo-entry.ts`: a name, or a path — relative to the workspace root, `./`-prefixed or
+  absolute) — each group head with a checkbox for its shown repos (mixed while some are picked) and
   "n of m". Above: "N of M selected", **Select all**, **Clear** and, from 10 repos (`FILTER_FROM`), a
   filter by name or path; while it holds text the actions read **Select N shown** and **Clear shown**
   and act on what shows. The picks are written in the list's order (`inListOrder`), which is the order
   `pomade-git` goes through them; a file that lists them in another order says so under the box, with
   **Use this list's order**, else the line "Runs one repo at a time, top to bottom in this list."
-  (`f.repos.order`). A repo the file names that the workspace lacks stays picked in a red **Not in this
-  workspace** group at the bottom and in a line under the box; it does not keep Save from writing, and
-  Clear takes it too. The list keeps a fixed height from 10 repos up.
+  (`f.repos.order`); whether the file is in that order is told by the repos its entries name
+  (`isListOrder`), however each is spelled. Writing a pick uses `repoEntry`: the repo's name when no
+  other repo has it, else its path from the workspace root (`./name` for a repo directly under it,
+  `.` for the root's own repo). An entry that is no one repo stays, in a red group at the bottom, and
+  in a line under the box; a red row's checkbox removes the entry, and it does not keep Save from
+  writing; Clear takes it too. **Not in this workspace** holds an entry the workspace lacks;
+  **Name shared by several repos** holds a name two or more repos have, with the line "Several repos
+  are called <names> — clear the name, then tick the repos you mean." (`repos-shared`): such an entry
+  picks none of them until it is cleared. The Jobs view's row (`gitDetail` in `jobWords.ts`) says
+  the same: "<repo> is not in this workspace" / "repos not in this workspace", and "several repos
+  are called <names>" in red under the trigger, the tooltip marking the entry "(several repos)"; an
+  absolute path the workspace lacks is not called missing (it may be a repo elsewhere). The list
+  keeps a fixed height from 10 repos up.
 - **The job form's description** (`DescriptionField` in `form/JobForm.tsx`): the link "Add a
   description (optional)" until it is clicked or the file has one, then the Description text box;
   `form/state.ts` writes it trimmed, and leaves the field out when empty.
@@ -177,7 +197,8 @@ output tab, job form, deleting a job, help) — this page is the code map and wh
   program printed, as spans — React elements with the palette's classes (`OutputText.module.css`,
   the `--term-*` tokens in `tokens.css`), never HTML. A record's last lines come with their colours
   as SGR codes, read back by `outputLines`; a log is read by it whole. Copy, notices and the CLI take
-  the plain text (`plainLines`, `plainLine`), and so does a waiting run's "Waiting at".
+  the plain text (`plainLines`, `plainLine`), and so does a waiting run's "Waiting at" (`plainOutput`
+  over the wait's rows).
 - **Output tab** (`OutputPage.tsx`): a keyed Pomade tab per run, "<job> · output", with Copy (the log
   as plain text); it closes itself when its run is gone from the history.
 
@@ -229,7 +250,7 @@ The kit gives these keyboard behaviours: Esc closes a dialog, a menu and a toolt
 Tab and Shift+Tab); Run at…'s field closes on Esc without closing the dialog around it; a menu moves
 with the arrow keys, Home and End; a stepper changes by arrow up and down; a column grip of Services and History by arrow left and right (Shift: a larger step); a History row and a
 clickable table cell open on Enter or Space. The repository picker's checkboxes are native inputs (Space toggles); Esc in its filter clears the filter without closing anything around it
-(`form/RepoPicker.tsx:140`). There are no app-wide shortcuts.
+(`form/RepoPicker.tsx:167`). There are no app-wide shortcuts.
 
 ## Invariants
 
@@ -249,7 +270,7 @@ the built page in pomade-kit's fake host (`e2e/harness/`) and in a plain browser
 columns' grips, drag, keys, sideways scroll, kept and unreadable widths and the narrow Services tab,
 the going run's time agreeing across the three places, the held rows and the switch's link, the Jobs
 row's icons, the service events (rows, the chip, cards), Open in Git with and without `git.reveal`, the
-done pull's words and the repository picker (grouping, Select all, Clear, the filter, the order line); `RUNNER_SHOTS=<dir>` saves a screenshot of every state. `pomade.spec.ts`, `pomade-git.spec.ts`,
+done pull's words and the repository picker (grouping, Select all, Clear, the filter, the order line, two repos of one name, paths in a file, a shared name); `RUNNER_SHOTS=<dir>` saves a screenshot of every state. `pomade.spec.ts`, `pomade-git.spec.ts`,
 `pomade-hooks.spec.ts` and `pomade-agents.spec.ts` drive it inside a real Pomade (`pomade.spec.ts` runs
 a row's Open terminal and Stop run against a real run).
 
@@ -264,4 +285,4 @@ a row's Open terminal and Stop run against a real run).
 - A service event has no output of its own; its terminal is the service's, open only while that
   session lives.
 
-Tickets: T-035, T-045, T-047, T-048, T-049, T-050, T-051, T-052, T-053, T-056.
+Tickets: T-035, T-045, T-047, T-048, T-049, T-050, T-051, T-052, T-053, T-056, T-058, T-059.

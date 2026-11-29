@@ -1,7 +1,7 @@
 ---
 doc: docs/user-guide/git-jobs.md
 audience: users
-holds: git jobs — the Git section of the job form and its repository list, what a run does and how it ends, what a pull got, the result card and Open in Git, how Pomade's Git panel shows the jobs
+holds: git jobs — the Git section of the job form and its repository list, how a job file names its repos (by name or by path), what a run does and how it ends, what a pull got, the result card and Open in Git, how Pomade's Git panel shows the jobs
 kind: reference
 ---
 
@@ -18,14 +18,17 @@ chains](hooks-and-chains.md)), then **Git**:
 
 - **Operation** — `Commit & push` · `Pull` · `Push` · `Fetch`.
 - **Repositories** — the workspace's git repos as a list of checkboxes, named as Pomade's Git panel names
-  them. The list is grouped by top folder: **Top level** first (the repos directly under the workspace
+  them. Each repo is one row, so two repos with the same name are two rows, told apart by their paths,
+  and are ticked and cleared one by one. The list is grouped by top folder: **Top level** first (the repos directly under the workspace
   root; the root's own repo reads "workspace root"), then the folders by name; each group has a head
   with a checkbox for the whole group (mixed while some of it is picked) and "n of m", each repo its
   name and path. Above the list: "N of M selected", **Select all** and **Clear**, and, from 10 repos up,
-  a filter by name or path — with it, the actions read **Select N shown** and **Clear shown**. A repo
-  the file names that the workspace lacks stays picked in a red **Not in this workspace** group at the
-  bottom, with a red line under the list; it does not stop you saving. With no repos, "The workspace has
-  no git repos."
+  a filter by name or path — with it, the actions read **Select N shown** and **Clear shown**. An
+  entry of the file that is no one repo stays in a red group at the bottom, with a red line under the
+  list; it does not stop you saving, and unticking its row removes it. **Not in this workspace** holds a
+  repo the workspace lacks. **Name shared by several repos** holds a name that two or more repos have —
+  "Several repos are called private — clear the name, then tick the repos you mean." — which picks none of
+  them until you clear it. With no repos, "The workspace has no git repos."
 - **Order** — a run goes through the picked repos one at a time, top to bottom in the list, whatever
   order you ticked them in: the form writes them into the file in the list's order. The line under the
   list says so ("Runs one repo at a time, top to bottom in this list."). A file that names its repos in
@@ -93,6 +96,26 @@ schedule:
 ---
 ```
 
-Repos are named as `pomade-git` accepts them, each once, none starting with `-`.
+Repos are named as `pomade-git` accepts them, each once, none starting with `-`. An entry is either:
 
-Tickets: T-011, T-049, T-050, T-051.
+- a **name** — the repo's folder name, as Pomade's Git panel shows it: `notes`;
+- a **path** — anything with a `/` in it, or `.`: from the workspace root (`Projects/blog`, `./notes`,
+  `.` for the root's own repo) or absolute.
+
+A name that two repos share names neither: `pomade-git` refuses it, and the run fails. Write those repos
+by their paths. The form does so for you: it writes a repo by its name when no other repo has it, else by
+its path from the workspace root — `./blog` for a repo directly under the root, so it reads as a path.
+A path does not follow a folder you rename or move.
+
+```markdown
+git: { operation: pull, repos: [notes, ./blog, Archive/blog, Projects/shop/private] }
+```
+
+In the Jobs view a git job's row says it in red: "<repo> is not in this workspace", "repos not in this
+workspace" or "several repos are called private" under the trigger; its tooltip marks the entry "(several
+repos)". An absolute path the workspace lacks is not called missing: it may be a repo elsewhere.
+
+In Pomade's Git panel a job shows on a repo's row when one of its entries names that repo — by its name,
+or by a path that leads to it. A name shared by two repos shows on both.
+
+Tickets: T-011, T-049, T-050, T-051, T-059.

@@ -67,7 +67,8 @@ reads "N jobs", plus "· N invalid" when a file has errors. Columns:
   login", "after Pull is done", "after Pull fails", "after Pull finishes either way", "manual"; a service: "always on · starts on Mac startup", "while Pomade
   is running", "from first open of blog while Pomade is running", with its chain after it: "· restarts
   after Pull is done"). An agent job in Full autonomy carries an amber `Full autonomy` tag. A
-  git job's tooltip adds its operation and repos; a repo the workspace lacks is said in red.
+  git job's tooltip adds its operation and repos; a repo the workspace lacks, and a name several
+  repos share ("several repos are called …"), are said in red.
 - **Last result** — the run going ("running", "running · waiting for the agent's background work",
   "waiting for you", "queued", "missed · waiting for you")
   or the latest finished one ("done", "failed · exit 1", "stopped: time limit, 45 min", "skipped · …",
