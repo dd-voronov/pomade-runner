@@ -43,10 +43,13 @@ export interface PomadeFolders {
 
 /** The environment of a test Pomade and of its `pomade` command: test mode — an unobtrusive window,
  *  no login items — on its own workspace, user data and home, so nothing of a Pomade the user runs
- *  is read or written. */
+ *  is read or written. Pomade main reads the `POMADE_MAIN_*` inputs; the command reads the others. */
 export function pomadeEnv(folders: PomadeFolders, extra: Record<string, string> = {}): Record<string, string> {
   return cleanEnv({
     NODE_ENV: "test",
+    POMADE_MAIN_WORKSPACE: folders.workspace,
+    POMADE_MAIN_USER_DATA: folders.userData,
+    POMADE_MAIN_HOME: folders.home,
     POMADE_WORKSPACE: folders.workspace,
     POMADE_USER_DATA: folders.userData,
     POMADE_HOME: folders.home,
