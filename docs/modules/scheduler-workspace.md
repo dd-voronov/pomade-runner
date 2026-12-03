@@ -1,14 +1,14 @@
 ---
-doc: docs/design/data.md
+doc: docs/modules/scheduler-workspace.md
 audience: engineers, product
-holds: which workspace the scheduler runs on, the one-time move of the records, and a project renamed or moved
+holds: the workspace the scheduler runs on, the one-time move of the records, a project renamed or moved, the scheduler's control socket
 kind: reference
 ---
 
-# Runner design — The workspace and the records
+# Module: scheduler — Workspace, records and the control socket
 
-Part of Runner's design; [ARCHITECTURE](../ARCHITECTURE.md) is the map and says which design page holds what. A
-name in quotes ("Sessions") is a section of ARCHITECTURE or a bold heading of a design page.
+Detail of the [`scheduler`](scheduler.md) module: the workspace, the records and the control socket. The summary is in
+[ARCHITECTURE](../ARCHITECTURE.md); a name in quotes ("Sessions") is a section there or a bold heading of a module page.
 
 **The workspace.** The scheduler, the keeper it starts and the command learn the workspace the one
 way the platform gives: `POMADE_WORKSPACE`, else the workspace pointer in Pomade's home
@@ -55,3 +55,31 @@ for each project whose folder changed, one after another:
   take the new id; a run going keeps its old id until it ends, and is the new id's latest then.
   History is never rewritten: the old id → new id is kept in `renamed.json` in the records folder,
   and a job's history takes in every id it had.
+
+**The scheduler's control socket.** The command reaches the scheduler over the scheduler's own
+unix socket, `<userData>/app-state/pomade-runner/scheduler.sock`, so it works with Pomade closed:
+- **Protocol:** one JSON object per line, request → response; `src/scheduler/control/protocol.ts`
+  is the one definition both sides import. A request names the protocol version it speaks and
+  every response carries the scheduler's; a mismatch is answered with an error that says both. An
+  older scheduler answers a method it does not have with `unknown-method`.
+- **Methods:** `status` (the scheduler: version, pid, start, last tick on its clock, Pomade link) ·
+  `sessions` (the keeper's state and every session with its job, run and output log;
+  `pomade-runner sessions` prints it) · `services` (the keeper's state and every service: its
+  `ServiceStatus`; `pomade-runner services` prints it) · `run { job }` (Run now: a script's run,
+  or a service's Start — `RunStarted`) · `stop { job }` · `restart { job }` (Stop, Restart a
+  service, answering its status after) · `enable { job }` · `disable { job }` (`enabled:` written
+  into the job's file) · `list` (every job: `JobListing`; `pomade-runner list`) · `history { job,
+  limit }` (`HistoryPage`; `pomade-runner history`) · `runs` (`RunsReport`; `pomade-runner runs`) ·
+  `switch { position }` (sets the switch, or — `position: null` — reads it: `SwitchState`;
+  `pomade-runner pause`, `resume`) · `resumeJob { job }` (lifts the loop guard's pause of a job:
+  `JobResumed`; `pomade-runner resume-job`) · `missed { job, choice }` (a missed-run choice —
+  `MissedChoice`: `run-now`, `run-at` with `at`, `skip`, `run-all`, `run-others` with `run` — answered
+  `MissedSettled`: the job, when it runs and how many runs; `pomade-runner missed`). A job is named by its id or name; what cannot be done is
+  `refused`, with the reason — "Runs" and "Services" say what.
+- **Location:** found from `POMADE_APP_KEY_FILE` (`<userData>/app-keys/pomade-runner`), which
+  Pomade gives the scheduler and the command alike — each Pomade (dev, stable, a test run) has its
+  own scheduler.
+- **One scheduler per Pomade:** a second one finds the first answering on the socket and exits
+  cleanly, never touching the keeper; the socket file of a killed scheduler is replaced.
+- **Starting needs** `POMADE_APP_KEY_FILE` (a readable key) and `POMADE_KEEPER_SOCKET`; without
+  them the scheduler logs why and exits with 1.

@@ -1,14 +1,14 @@
 ---
-doc: docs/design/missed-runs-and-load.md
+doc: docs/modules/scheduler-missed-runs-and-load.md
 audience: engineers, product
-holds: last alive, wake, missed-run policies, the queue, the slots, the switch, warm-up, time limits
+holds: missed runs and load in full — last alive, wake, missed-run policies, the queue and slots, the switch, warm-up, time limits
 kind: reference
 ---
 
-# Runner design — Missed runs and load
+# Module: scheduler — Missed runs and load
 
-Part of Runner's design; [ARCHITECTURE](../ARCHITECTURE.md) is the map and says which design page holds what. A
-name in quotes ("Sessions") is a section of ARCHITECTURE or a bold heading of a design page.
+Detail of the [`scheduler`](scheduler.md) module: missed runs and load. The summary is in
+[ARCHITECTURE](../ARCHITECTURE.md); a name in quotes ("Sessions") is a section there or a bold heading of a module page.
 
 The run lifecycle (`src/scheduler/runs.ts`) with what it hands to: the missed-run policies
 (`missed.ts`), the queue (`queue.ts`), the switch (`switch.ts`), the settings (`settings.ts`).

@@ -1,14 +1,14 @@
 ---
-doc: docs/design/triggers.md
+doc: docs/modules/scheduler-triggers.md
 audience: engineers, product
-holds: schedules, hooks and how they fire, chains, a run's context, the loop guard
+holds: the scheduler's triggers in full — schedules, hooks and firing them, chains, a run's context, the loop guard
 kind: reference
 ---
 
-# Runner design — Triggers
+# Module: scheduler — Triggers
 
-Part of Runner's design; [ARCHITECTURE](../ARCHITECTURE.md) is the map and says which design page holds what. A
-name in quotes ("Sessions") is a section of ARCHITECTURE or a bold heading of a design page.
+Detail of the [`scheduler`](scheduler.md) module: triggers. The summary is in
+[ARCHITECTURE](../ARCHITECTURE.md); a name in quotes ("Sessions") is a section there or a bold heading of a module page.
 
 **Schedules:**
 - **Shapes:**

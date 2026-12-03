@@ -66,7 +66,7 @@ export type Waits =
 
 export type RunState = ActiveState | RunResult;
 
-/** An agent run's own: who ran, how, in which session (docs/design/runs.md "Agent runs"). */
+/** An agent run's own: who ran, how, in which session (docs/modules/scheduler-runs.md "Agent runs"). */
 export interface AgentRun {
   /** The agent's roster id. */
   agent: string;
@@ -219,7 +219,7 @@ export interface ActiveRun extends RunBase {
   warningDismissed: boolean;
 }
 
-/** What happened to a service (docs/design/sessions-and-services.md "Service events"): it started, stopped, was
+/** What happened to a service (docs/modules/keeper.md "Service events"): it started, stopped, was
  *  restarted — by you, a chain, after a crash, after its keeper ended, or as its project moved — or
  *  gave up after a crash loop. */
 export const SERVICE_EVENT_KINDS = ["started", "stopped", "restarted", "gave-up"] as const;
@@ -262,7 +262,7 @@ export interface ServiceEvent {
   ends: CrashEnd[];
 }
 
-/** A finished run: one history record. A service event is a record too, with its `event` (docs/design/sessions-and-services.md
+/** A finished run: one history record. A service event is a record too, with its `event` (docs/modules/keeper.md
  *  "Service events"): it never started a run (`startedAt` is `null`), `dueAt` is when it happened
  *  — a crash window's first restart — and `endedAt` when it was last written; `state` is `done`, or
  *  `failed` for one that gave up and a chain's action the keeper refused, or `skipped` for a chain's

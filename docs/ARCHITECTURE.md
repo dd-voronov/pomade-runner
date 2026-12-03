@@ -16,10 +16,9 @@ they run. Every result reaches the Owner as a notification and a result card. It
 workspace-level app: one list of every job, filterable to the current project.
 
 This page is the map: the stack, the parts, where things live in code, Runner's interfaces, the job
-file, the settings, where data is kept, and the design of each area in a few lines. Each area's
-full design — states, rules, numbers — is on its page in [`design/`](#design-pages); the code map of
-each module — its files, invariants, tests and limits — is in [`modules/`](modules/index.md); how to
-use Runner is in the [user guide](user-guide/index.md). The platform's rules are in
+file, the settings, where data is kept, and the design of each area in a few lines. Each area in
+full — states, rules, numbers, files, invariants, tests and limits — is on its module's pages in
+[`modules/`](modules/index.md); how to use Runner is in the [user guide](user-guide/index.md). The platform's rules are in
 `../Pomade/docs/PLATFORM.md`; what an app codes against is `../Pomade/docs/HOST-API.md`.
 
 ## Stack
@@ -54,22 +53,23 @@ outside it, is just a terminal.
 
 **Pomade is never required for a run to keep going.** Services, scripts and git jobs run while
 Pomade is closed. An agent run needs Pomade to start — its launch spec comes from `pomade-agents`
-through Pomade's broker: one due while Pomade is closed has Runner open Pomade first ([runs](design/runs.md) "Agent runs",
+through Pomade's broker: one due while Pomade is closed has Runner open Pomade first ([runs](modules/scheduler-runs.md) "Agent runs",
 **Pomade opened for a run**). Once started it runs in the keeper like any run.
 
 ## Repo layout
 
 A module is a real area of Runner with a home in the code; every non-test file under `src/` belongs
 to exactly one. The full map — each module's files, the e2e support and the e2e specs — is
-[`modules/index.md`](modules/index.md); the two large modules have a page of their own.
+[`modules/index.md`](modules/index.md); each module has a page of its own, and a large one sub-pages
+beside it.
 
 | Module | Covers | Where in code |
 |---|---|---|
-| `keeper` | Runner's side of the keeper (`pomade-kit/keeper`): its entry, starting and owning it from the scheduler, run and service sessions, per-run output logs, header actions, service supervision, the keychain check and replacing the keeper, following an agent run's turns, process priority | `src/keeper/` |
+| `keeper` | Runner's side of the keeper (`pomade-kit/keeper`): its entry, starting and owning it from the scheduler, run and service sessions, per-run output logs, header actions, service supervision, the keychain check and replacing the keeper, following an agent run's turns, process priority | `src/keeper/` — [`modules/keeper.md`](modules/keeper.md) |
 | `scheduler` | the always-on backend (login item): triggers (schedules, hooks, chains), the loop guard, missed-run policies, the start queue and load control, the run lifecycle for scripts, agents and git (an agent run's keychain check, its waits for you and for its background work, how its end reads), history and captured output (a run's output with the program's colours and bold, `terminal-text.ts`), Needs you, the workspace settings, project moves, deleting a job, the control socket | `src/scheduler/` — [`modules/scheduler.md`](modules/scheduler.md) |
-| `jobs` | the job file format (the `description` field included), loading and watching the jobs folder, validation, writing job files field-only (a multi-line description as a literal block), a trigger in words, the `pomade-runner` command, the agent skill's copy in the skills folder | `src/jobs/`; the command in `src/jobs/cli/`; the skill's master copy in `app/skills/pomade-runner-jobs/` |
+| `jobs` | the job file format (the `description` field included), loading and watching the jobs folder, validation, writing job files field-only (a multi-line description as a literal block), a trigger in words, the `pomade-runner` command, the agent skill's copy in the skills folder | `src/jobs/` — [`modules/jobs.md`](modules/jobs.md); the command in `src/jobs/cli/`; the skill's master copy in `app/skills/pomade-runner-jobs/` |
 | `ui` | the side panel, the Runner tab (Jobs · History · Services · Settings), the job form, result cards, the output tab (a run's output in the program's colours, `OutputText.tsx`), the help tooltips, the design-system kit | `src/ui/` — [`modules/ui.md`](modules/ui.md) |
-| `integrations` | everything that crosses the app boundary: agent jobs (`pomade-agents`), git jobs (`pomade-git`), platform events and notifications, Runner's published API and events, Pomade opened for an agent run, native macOS notifications | `src/integrations/` |
+| `integrations` | everything that crosses the app boundary: agent jobs (`pomade-agents`), git jobs (`pomade-git`), platform events and notifications, Runner's published API and events, Pomade opened for an agent run, native macOS notifications | `src/integrations/` — [`modules/integrations.md`](modules/integrations.md) |
 | `meta` | the app's static files, the build and install scripts, what every module shares, the test suites | `app/`; `scripts/`; `install`, `uninstall`; the configs at the root; `src/app.ts`, `src/locations.ts`; `e2e/` |
 
 **The build folder** (`dist/`, what `pomade apps install` copies):
@@ -92,7 +92,16 @@ dev link):
 | [`modules/index.md`](modules/index.md) | the module map — each module's scope and where it lives in code, with every non-test file under `src/`, the e2e support and the build accounted for |
 | [`modules/scheduler.md`](modules/scheduler.md) | the scheduler module (with the keeper's supervision and turn-following it drives) — what it does and its rules, the file map of `src/scheduler/`, invariants, tests, known limits |
 | [`modules/ui.md`](modules/ui.md) | the ui module — what it does and its rules, the file map of `src/ui/`, invariants, tests, known limits |
-| [`design/`](#design-pages) | each area's full design, one page per area (the list is below) |
+| [`modules/integrations.md`](modules/integrations.md) | the integrations module — what Runner offers through the broker and the bus, in full |
+| [`modules/jobs.md`](modules/jobs.md) | the jobs module — the job file in full: fields by kind, format rules, a git job's repos, validation, the jobs on the UI; the agent skill's copy |
+| [`modules/keeper.md`](modules/keeper.md) | the keeper module — sessions, the keychain check, attached tabs, service supervision, service events |
+| [`modules/scheduler-triggers.md`](modules/scheduler-triggers.md) | schedules, hooks and firing them, chains, a run's context, the loop guard |
+| [`modules/scheduler-runs.md`](modules/scheduler-runs.md) | a run's states and execution, a script's run, agent runs, git runs, History |
+| [`modules/scheduler-missed-runs-and-load.md`](modules/scheduler-missed-runs-and-load.md) | last alive, wake, missed-run policies, the queue and slots, the switch, warm-up, time limits |
+| [`modules/scheduler-notifications.md`](modules/scheduler-notifications.md) | Notify me, Needs you, notices and the badge |
+| [`modules/scheduler-workspace.md`](modules/scheduler-workspace.md) | the scheduler's workspace, the one-time move of the records, Project renamed, the control socket |
+| [`modules/ui-surfaces.md`](modules/ui-surfaces.md) | the ui's surfaces — the side panel, the Runner tab and its routes, the output tab, frames, the result card, Open in Git, help, theme |
+| [`modules/ui-job-form.md`](modules/ui-job-form.md) | the job form in full |
 | [`user-guide/index.md`](user-guide/index.md) | the Runner user guide's map — what Runner is for and a summary of each guide page |
 | [`user-guide/getting-started.md`](user-guide/getting-started.md) | installing Runner, the side panel, the Runner tab and its views, the switch, the scheduler that runs with Pomade closed |
 | [`user-guide/jobs.md`](user-guide/jobs.md) | the four kinds of job, the job file (the description included), the Jobs view, creating and editing a job in the form, Enabled, Open file, Delete, policies |
@@ -109,7 +118,7 @@ dev link):
 ## Interfaces
 
 Runner talks to Pomade only through the platform: the broker, the bus, notices and attached tabs.
-Its full interfaces are in [`design/interfaces.md`](design/interfaces.md).
+Its full interfaces are in [`modules/integrations.md`](modules/integrations.md).
 
 - **What Runner offers.** Through the broker, to its own frames:
   - `jobs.*`, `services.*`, `runs.*`, `history.*`, `needsYou.dismiss`, `settings.*` and
@@ -207,7 +216,7 @@ Notes for humans and agents.
 ```
 
 **In full** — the fields by kind, the format rules, a git job's repos, validation, and how the UI
-reads the jobs — on [`design/job-files.md`](design/job-files.md). The agent skill teaches the same
+reads the jobs — on [`modules/jobs.md`](modules/jobs.md). The agent skill teaches the same
 format.
 
 ## Settings
@@ -290,7 +299,7 @@ Runner writes in two folders, both named only in `src/locations.ts`, each with i
 
 How the scheduler follows the workspace Pomade records, the one-time move of the records into the
 workspace, and a project renamed or moved (its jobs' folders and sub-folder follow it) are on
-[`design/data.md`](design/data.md). So is **Project renamed**.
+[`modules/scheduler-workspace.md`](modules/scheduler-workspace.md). So is **Project renamed**.
 
 ## Triggers
 
@@ -306,7 +315,7 @@ A script, agent or git job runs on a **schedule**, a **hook** or a **chain**, or
 - **Chains:** a job that follows another runs when that one's run ends done or failed.
 - **The loop guard** pauses a job fired too often within its window, until Resume.
 
-Full design: [`design/triggers.md`](design/triggers.md) — schedules, hooks, **Firing hooks**,
+Full design: [`modules/scheduler-triggers.md`](modules/scheduler-triggers.md) — schedules, hooks, **Firing hooks**,
 **Chains**, **Context for scripts**, **Loop guards**.
 
 ## Runs
@@ -331,9 +340,9 @@ Full design: [`design/triggers.md`](design/triggers.md) — schedules, hooks, **
 **History** keeps one record per run that ended, in the records folder.
 
 Full design:
-- [`design/runs.md`](design/runs.md): states, execution, a script's run, **Agent runs**, **Git
+- [`modules/scheduler-runs.md`](modules/scheduler-runs.md): states, execution, a script's run, **Agent runs**, **Git
   runs**, **History**;
-- [`design/sessions-and-services.md`](design/sessions-and-services.md): **Sessions**, **Attached
+- [`modules/keeper.md`](modules/keeper.md): **Sessions**, **Attached
   tabs**, **Services**, **Service events**.
 
 ## Missed runs and load
@@ -349,14 +358,14 @@ clock jumps.
   - **Time limits** stop runs that go on too long; **a long-run warning** asks whether a long run is
     expected.
 
-Full design: [`design/missed-runs-and-load.md`](design/missed-runs-and-load.md).
+Full design: [`modules/scheduler-missed-runs-and-load.md`](modules/scheduler-missed-runs-and-load.md).
 
 ## Notifications
 
 Each run's notice follows the job's **Notify me**: always, on failure, or never. A notice opens the
 run's result card, or a waiting agent run's terminal tab. **Needs you** holds what waits for the
 Owner — a failed run, a run waiting for you, a missed run waiting for a choice, a long run — with
-the badge counting it. Full design: [`design/notifications.md`](design/notifications.md).
+the badge counting it. Full design: [`modules/scheduler-notifications.md`](modules/scheduler-notifications.md).
 
 ## UI
 
@@ -368,21 +377,8 @@ Runner draws only inside Pomade's frames, on the design-system kit:
 - **a run's output tab;**
 - **help tooltips.**
 
-Full design: [`design/ui.md`](design/ui.md).
-
-## Design pages
-
-| Page | Holds |
-|---|---|
-| [`design/interfaces.md`](design/interfaces.md) | what Runner offers through the broker and the bus, in full; the scheduler's control socket |
-| [`design/job-files.md`](design/job-files.md) | fields by kind, format rules, a git job's repos, validation, the jobs on the UI; the agent skill's copy |
-| [`design/data.md`](design/data.md) | the workspace the scheduler runs on, the one-time move of the records, Project renamed |
-| [`design/triggers.md`](design/triggers.md) | schedules, hooks and firing them, chains, a run's context, the loop guard |
-| [`design/runs.md`](design/runs.md) | a run's states and execution, a script's run, agent runs, git runs, History |
-| [`design/sessions-and-services.md`](design/sessions-and-services.md) | the keeper's sessions, the keychain check, attached tabs, services, service events |
-| [`design/missed-runs-and-load.md`](design/missed-runs-and-load.md) | last alive, wake, missed-run policies, the queue and slots, the switch, warm-up, time limits |
-| [`design/notifications.md`](design/notifications.md) | Notify me, Needs you, notices and the badge |
-| [`design/ui.md`](design/ui.md) | the side panel, the Runner tab and its routes, the output tab, frames, the job form, the result card, Open in Git, help, theme |
+Full design: [`modules/ui-surfaces.md`](modules/ui-surfaces.md) and
+[`modules/ui-job-form.md`](modules/ui-job-form.md).
 
 The test hooks — the injected clock, a simulated wake and login — are in
 [`modules/index.md`](modules/index.md) "Test hooks".

@@ -1,4 +1,4 @@
-// The scheduler on the workspace Pomade records (docs/design/data.md): Runner's
+// The scheduler on the workspace Pomade records (docs/modules/scheduler-workspace.md): Runner's
 // records are in the workspace, so the scheduler runs on one workspace at a time.
 //
 // - **No workspace known** — Pomade never recorded one: the scheduler waits. It looks again every

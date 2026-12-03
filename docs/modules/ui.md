@@ -1,7 +1,7 @@
 ---
 doc: docs/modules/ui.md
 audience: engineers, product
-holds: the ui module — what it does and its rules, the file map of `src/ui/`, invariants, tests, known limits
+holds: the ui module — what it does and its rules, the file map of `src/ui/`, invariants, tests, known limits; its design in full is on the sub-pages beside it
 kind: reference
 ---
 
@@ -16,8 +16,8 @@ broker (`jobs.list`, `services.list`, `runs.list`, `history.list`, `runs.get`, `
 `src/ui/useRunnerApi.ts` holds the live reads, each asked again on the scheduler's change event.
 The look is light only.
 
-The design is in [`design/ui.md`](../design/ui.md) (side panel, Runner tab, routes, result card, the
-output tab, job form, deleting a job, help) — this page is the code map and what a change must keep true.
+The design is in [`ui-surfaces.md`](ui-surfaces.md) (side panel, Runner tab, routes, result card, the
+output tab, deleting a job, help) and [`ui-job-form.md`](ui-job-form.md) (the job form) — this page is the code map and what a change must keep true.
 
 ## What it does and its rules
 

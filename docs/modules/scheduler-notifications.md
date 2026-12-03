@@ -1,14 +1,14 @@
 ---
-doc: docs/design/notifications.md
+doc: docs/modules/scheduler-notifications.md
 audience: engineers, product
-holds: Notify me, Needs you, notices and the badge
+holds: notifications in full — Notify me, Needs you, notices and the badge
 kind: reference
 ---
 
-# Runner design — Notifications
+# Module: scheduler — Notifications
 
-Part of Runner's design; [ARCHITECTURE](../ARCHITECTURE.md) is the map and says which design page holds what. A
-name in quotes ("Sessions") is a section of ARCHITECTURE or a bold heading of a design page.
+Detail of the [`scheduler`](scheduler.md) module: notifications. The summary is in
+[ARCHITECTURE](../ARCHITECTURE.md); a name in quotes ("Sessions") is a section there or a bold heading of a module page.
 
 - **Notify me** per job: always · on failure · never. A run that ended is noticed as its job says:
   `always` every run that started, `on-failure` a failed one, `never` none; a skipped or missed run

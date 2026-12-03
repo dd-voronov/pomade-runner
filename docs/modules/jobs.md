@@ -1,14 +1,19 @@
 ---
-doc: docs/design/job-files.md
+doc: docs/modules/jobs.md
 audience: engineers, product
-holds: the job file in full — fields by kind, format rules, a git job's repos, validation, the jobs on the UI — and the agent skill's copy
+holds: the jobs module — the job file in full: fields by kind, format rules, a git job's repos, validation, the jobs on the UI; the agent skill's copy
 kind: reference
 ---
 
-# Runner design — Job files
+# Module: jobs
 
-Part of Runner's design; [ARCHITECTURE](../ARCHITECTURE.md) is the map and says which design page holds what. A
-name in quotes ("Sessions") is a section of ARCHITECTURE or a bold heading of a design page.
+The job file format, loading and watching the jobs folder, validation, field-only writes, a trigger in words, the
+`pomade-runner` command, and the agent skill's copy in the skills folder. Its file map is in [`index.md`](index.md);
+the job file's summary — location, why Markdown, readers and writers, an example — is in
+[ARCHITECTURE](../ARCHITECTURE.md) "Job files". This page is the rest in full.
+
+## Design
+
 
 **Fields by kind:**
 

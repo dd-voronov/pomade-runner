@@ -1,14 +1,19 @@
 ---
-doc: docs/design/sessions-and-services.md
+doc: docs/modules/keeper.md
 audience: engineers, product
-holds: the keeper's sessions, attached tabs, service supervision and service events
+holds: the keeper module — what it does, sessions, the keychain check, attached tabs, service supervision and service events
 kind: reference
 ---
 
-# Runner design — Sessions and services
+# Module: keeper
 
-Part of Runner's design; [ARCHITECTURE](../ARCHITECTURE.md) is the map and says which design page holds what. A
-name in quotes ("Sessions") is a section of ARCHITECTURE or a bold heading of a design page.
+Runner's side of the keeper (`pomade-kit/keeper`): its entry, starting and owning it from the scheduler, run and
+service sessions, per-run output logs, header actions, service supervision, the keychain check and replacing the
+keeper, following an agent run's turns, process priority. Its file map is in [`index.md`](index.md); the summary
+is in [ARCHITECTURE](../ARCHITECTURE.md) "Runs". This page is the design in full.
+
+## Design
+
 
 **Sessions.** The scheduler owns the keeper's sessions (`src/keeper/sessions.ts`): it starts the
 keeper (`startKeeper` from `pomade-kit/node`, the entry `backend/keeper.mjs` next to its own) and

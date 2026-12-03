@@ -1,14 +1,14 @@
 ---
-doc: docs/design/runs.md
+doc: docs/modules/scheduler-runs.md
 audience: engineers, product
-holds: a run's states and execution, a script's run, agent runs, git runs, History
+holds: runs in full — states and execution, a script's run, agent runs, git runs, History
 kind: reference
 ---
 
-# Runner design — Runs
+# Module: scheduler — Runs
 
-Part of Runner's design; [ARCHITECTURE](../ARCHITECTURE.md) is the map and says which design page holds what. A
-name in quotes ("Sessions") is a section of ARCHITECTURE or a bold heading of a design page.
+Detail of the [`scheduler`](scheduler.md) module: runs. The summary is in
+[ARCHITECTURE](../ARCHITECTURE.md); a name in quotes ("Sessions") is a section there or a bold heading of a module page.
 
 **States:** `missed · waiting for you` (a `wait-for-me` job's missed run) → `queued` → `running` ⇄
 `waiting for you` → `done` · `failed` (a time limit too: "stopped: time limit, 45 min") · `stopped by

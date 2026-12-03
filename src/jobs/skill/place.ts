@@ -1,4 +1,4 @@
-// The agent skill in the workspace's skills folder (docs/design/job-files.md "The agent skill"). Runner keeps a
+// The agent skill in the workspace's skills folder (docs/modules/jobs.md "The agent skill"). Runner keeps a
 // copy of its installed build's skill folder at `<skills folder>/pomade-runner-jobs/` — `SKILL.md` and
 // the reference files beside it, real files, since the skills folder may sit in its own git repository
 // synced to other Macs — and gives it to no agent: which agents get it is the person's choice. The
