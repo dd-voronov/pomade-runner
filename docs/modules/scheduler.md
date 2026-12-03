@@ -99,8 +99,8 @@ keep true.
   an event started. A record with an `action` field instead of `event` reads as its event
   (`parseRunRecord`). A service event fires no chain (`parentResult` is `null`).
 - **The agent skill** (`jobs/skill/place.ts`) — the scheduler keeps a copy of the installed skill in the
-  workspace's skills folder (the `skills-folder` setting): placed at every start, moved when the
-  setting changes, linked to no agent.
+  workspace's skills folder (the `skills-folder` setting): the whole skill folder mirrored at every
+  start, moved when the setting changes, linked to no agent.
 - **Chains** (`chains.ts`) — a run that ends done or failed fires its followers; a service follows with
   its `action` and never waits for the warm-up or the switch. The three results are worded once,
   `RESULT_WORDS` (`jobs/words.ts`): "is done", "fails", "finishes either way".

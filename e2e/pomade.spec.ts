@@ -817,9 +817,11 @@ test.describe("Runner in Pomade", () => {
       await expect(tab.getByTestId("notifications-status")).toHaveText("Not available yet");
       await expect(tab.getByTestId("skill-status")).toHaveText("In place");
       await expect(tab.getByTestId("setting-skill")).toContainText("Knowledge/_skills/apps/pomade-runner-jobs/SKILL.md");
-      expect(await readFile(join(folders.workspace, "Knowledge/_skills/apps/pomade-runner-jobs/SKILL.md"), "utf8")).toBe(
-        await readFile(join(DIST, "skills/pomade-runner-jobs/SKILL.md"), "utf8"),
-      );
+      for (const file of ["SKILL.md", "reference/runtime.md"]) {
+        expect(await readFile(join(folders.workspace, "Knowledge/_skills/apps/pomade-runner-jobs", file), "utf8")).toBe(
+          await readFile(join(DIST, "skills/pomade-runner-jobs", file), "utf8"),
+        );
+      }
       await expect(tab.getByTestId("setting-skills-folder-input")).toHaveValue("Knowledge/_skills/apps/");
       await shoot(page, "pomade-settings");
     } finally {

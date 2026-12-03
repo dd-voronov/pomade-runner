@@ -93,8 +93,8 @@ It builds Runner and runs `pomade apps install dist` (the `pomade` command of `P
 target is the **dev** Pomade. Updating Runner is the same command: Pomade swaps the installed copy
 and restarts the scheduler.
 
-The install restarts the scheduler, which keeps a copy of the agent skill at
-`<workspace>/<skills folder>/pomade-runner-jobs/SKILL.md` (the `skills-folder` setting, default
+The install restarts the scheduler, which keeps a copy of the agent skill's folder at
+`<workspace>/<skills folder>/pomade-runner-jobs/` (the `skills-folder` setting, default
 `Knowledge/_skills/apps/`; Settings shows it). Runner gives the skill to no agent: link or copy it into
 the skills of the agents you choose, by hand or in the Agents app. Running the install again changes
 nothing.

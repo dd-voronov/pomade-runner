@@ -42,7 +42,7 @@ tag is in `package.json`).
 | **Scheduler** | the always-on backend: loads job files; supervises the services; evaluates triggers; applies missed-run, queue and load policies; starts the keeper and starts runs through it as its owner; writes history; posts notices; publishes events; serves Runner's API | a login item (launchd) that keeps running when Pomade quits; updated and restarted freely; reconnects to the keeper and its running sessions on restart |
 | **Keeper** | `pomade-kit/keeper`, run as Runner's own detached process (`backend/keeper.mjs`): holds every service's and run's terminal session (PTY); serves the attach protocol Pomade tabs use; reports exits | started by the scheduler (`startKeeper`), and started again when it dies; does not notice a scheduler restart or update; a keeper update hands the open PTYs to the new keeper process, so sessions keep running |
 | **`pomade-runner` command** | `check [file…]` validates job files and the settings file · `projects` lists the project ids and jobs sub-folders · `list` prints every job with its kind, trigger in words, next run and last result · `run <job>` runs a job now — a script's or git job's run, a service's Start · `history [job]` prints the jobs the switch holds and the latest runs and service events, each result in History's words ("done · 2 commits pulled") · `runs` prints the switch, the runs going with what each queued one waits for, and Needs you · `pause [low\|all]` · `resume` set the switch · `resume-job <job>` lifts the loop guard's pause of a job · `missed <job> run-once|run-all|run-at <time>|skip` settles a job's missed runs · `enable <job>` · `disable <job>` · `services` shows every service and where it stands · `stop <service>` · `restart <service>` · `sessions` shows the keeper and its sessions | on `PATH` via `~/.pomade/bin`; reads the job files and the settings and talks to the scheduler directly, so it works with Pomade closed |
-| **Skill** | `pomade-runner-jobs` teaches agents the job format and location | master in `app/skills/pomade-runner-jobs/SKILL.md`, shipped in the build at `skills/pomade-runner-jobs` (the manifest's `skills`); the scheduler keeps a copy in the workspace's skills folder, and gives it to no agent |
+| **Skill** | `pomade-runner-jobs` teaches agents the job format and location | master in `app/skills/pomade-runner-jobs/` — a short `SKILL.md` and the reference files it links (`reference/`) — shipped in the build at `skills/pomade-runner-jobs` (the manifest's `skills`); the scheduler keeps a copy in the workspace's skills folder, and gives it to no agent |
 
 **Placement:** an app (`../Pomade/docs/PLATFORM.md` rule 1). The UI runs in a Pomade tab or side
 panel; a backend and commands only where the hosting model allows them (PLATFORM "How an app lives
@@ -66,7 +66,7 @@ to exactly one. The full map — each module's files, the e2e support and the e2
 |---|---|---|
 | `keeper` | Runner's side of the keeper (`pomade-kit/keeper`): its entry, starting and owning it from the scheduler, run and service sessions, per-run output logs, header actions, service supervision, the keychain check and replacing the keeper, following an agent run's turns, process priority | `src/keeper/` |
 | `scheduler` | the always-on backend (login item): triggers (schedules, hooks, chains), the loop guard, missed-run policies, the start queue and load control, the run lifecycle for scripts, agents and git (an agent run's keychain check, its waits for you and for its background work, how its end reads), history and captured output (a run's output with the program's colours and bold, `terminal-text.ts`), Needs you, the workspace settings, project moves, deleting a job, the control socket | `src/scheduler/` — [`modules/scheduler.md`](modules/scheduler.md) |
-| `jobs` | the job file format (the `description` field included), loading and watching the jobs folder, validation, writing job files field-only (a multi-line description as a literal block), a trigger in words, the `pomade-runner` command, the agent skill's copy in the skills folder | `src/jobs/`; the command in `src/jobs/cli/`; the skill's master copy in `app/skills/pomade-runner-jobs/SKILL.md` |
+| `jobs` | the job file format (the `description` field included), loading and watching the jobs folder, validation, writing job files field-only (a multi-line description as a literal block), a trigger in words, the `pomade-runner` command, the agent skill's copy in the skills folder | `src/jobs/`; the command in `src/jobs/cli/`; the skill's master copy in `app/skills/pomade-runner-jobs/` |
 | `ui` | the side panel, the Runner tab (Jobs · History · Services · Settings), the job form, result cards, the output tab (a run's output in the program's colours, `OutputText.tsx`), the help tooltips, the design-system kit | `src/ui/` — [`modules/ui.md`](modules/ui.md) |
 | `integrations` | everything that crosses the app boundary: agent jobs (`pomade-agents`), git jobs (`pomade-git`), platform events and notifications, Runner's published API and events, Pomade opened for an agent run, native macOS notifications | `src/integrations/` |
 | `meta` | the app's static files, the build and install scripts, what every module shares, the test suites | `app/`; `scripts/`; `install`, `uninstall`; the configs at the root; `src/app.ts`, `src/locations.ts`; `e2e/` |
@@ -432,7 +432,7 @@ Runner writes in two folders, both named only in `src/locations.ts`, each with i
 |---|---|
 | Job files | `<workspace>/Apps/pomade-runner/jobs/` (synced with the workspace) |
 | Workspace settings (max low-priority runs 2, warm-up 2 min, long-run warning 3h, history 30 days, skills folder `Knowledge/_skills/apps/`) | `<workspace>/Apps/pomade-runner/settings.yaml` |
-| The agent skill's copy | `<workspace>/<skills-folder>/pomade-runner-jobs/SKILL.md` |
+| The agent skill's copy | `<workspace>/<skills-folder>/pomade-runner-jobs/` (`SKILL.md`, `reference/`) |
 | Run history (one file per day, JSON Lines) | `<workspace>/Apps/pomade-runner/records/history/YYYY-MM-DD.jsonl` |
 | A finished run's output log, moved in when the run ends | `<workspace>/Apps/pomade-runner/records/output/<encoded job id>/<run id>.log` |
 | Runs going (missed runs waiting for you, queued, running), each job's latest record, the last alive time, the looks the switch holds, the loop guard's firings and pauses | `<workspace>/Apps/pomade-runner/records/runs.json` |
@@ -483,20 +483,23 @@ already finished — into the workspace's records folder:
 
 Two Macs running the same workspace at once is not handled here (`P-008`).
 
-**The agent skill** (`src/jobs/skill/place.ts`). Runner keeps a copy of its build's skill at
-`<workspace>/<skills-folder>/pomade-runner-jobs/SKILL.md` — a real file, not a link, since the
-skills folder may be its own git repository synced to other Macs — and gives it to no agent:
-which agents get it is the person's choice, made by hand or in the Agents app.
+**The agent skill** (`src/jobs/skill/place.ts`). The skill is a short `SKILL.md` — what most jobs
+need — and reference files it links, which an agent opens only when the task needs them
+(`reference/`: schedules, hooks and chains, how runs behave, the command). Runner keeps a copy of
+its build's skill folder at `<workspace>/<skills-folder>/pomade-runner-jobs/` — real files, not a
+link, since the skills folder may be its own git repository synced to other Macs — and gives it to
+no agent: which agents get it is the person's choice, made by hand or in the Agents app.
 - **When:** the scheduler places it at every start — an install, a bundled install and an update
   all start or restart it (`restartOnUpdate`) — when `skills-folder` changes, and when Settings asks
-  (`environment.get`). The file is written (a temporary file renamed) only when its text differs
-  from the installed one.
+  (`environment.get`). The copy mirrors the installed folder: a file is written (a temporary file
+  renamed, `SKILL.md` last) only when its text differs from the installed one, and a file or folder
+  the installed skill no longer has is removed.
 - **Moving:** where this Mac placed it last is recorded in the state folder (`skill.json`); once the
   copy is written in a new folder, the old `pomade-runner-jobs/` folder is removed.
 - **Only its own copy:** Runner writes into or removes a `pomade-runner-jobs/` folder only when it
-  is missing, empty, or Runner's copy — a real folder holding just a `SKILL.md` whose frontmatter
-  names `pomade-runner-jobs` (Finder's `.DS_Store` aside). Anything else at that name is left, and
-  said.
+  is missing, empty, or Runner's copy — a real folder whose `SKILL.md` names `pomade-runner-jobs` in
+  its frontmatter. The folder is Runner's whole: what else is in it goes with the next mirror or
+  removal. Anything else at that name is left, and said; nothing beside the folder is touched.
 - **A problem** — a skills folder Runner cannot write, the name taken by something else — is one
   line in the scheduler's log (once, until it changes) and the reason in Settings' skill row,
   never a crash; the copy placed before stays until a new one is written.

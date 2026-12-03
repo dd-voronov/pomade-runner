@@ -6,7 +6,7 @@
 // runs on Pomade's runtime, keeper and sessions included; uninstall removes the app and the skill's
 // copy. It rebuilds `dist/`, so the project runs after every other one.
 
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -70,7 +70,7 @@ test("./install builds and installs Runner, whose scheduler puts the skill into 
     scheduler.current = null;
   };
   const skillsFolder = join(folders.workspace, "Knowledge/_skills/apps");
-  const copy = join(skillsFolder, "pomade-runner-jobs/SKILL.md");
+  const copy = join(skillsFolder, "pomade-runner-jobs");
 
   try {
     const first = await run(join(REPO, "install"), [], { env, cwd: tmp });
@@ -78,21 +78,28 @@ test("./install builds and installs Runner, whose scheduler puts the skill into 
     expect(first.code).toBe(0);
     expect(JSON.parse(await readFile(join(installed, "manifest.json"), "utf8"))).toEqual(manifest);
     expect((await readdir(installed)).sort()).toEqual(["assets", "backend", "cli", "icon.svg", "index.html", "manifest.json", "node_modules", "output.svg", "skills"]);
-    const shipped = await readFile(join(installed, "skills/pomade-runner-jobs/SKILL.md"), "utf8");
+    const shippedFolder = join(installed, "skills/pomade-runner-jobs");
+    const shipped = await readFile(join(shippedFolder, "SKILL.md"), "utf8");
     expect(shipped).toContain("name: pomade-runner-jobs");
+    const shippedFiles = await filesUnder(shippedFolder);
+    expect(shippedFiles).toContain("reference/runtime.md");
     expect((await readFile(join(folders.userData, "app-keys", manifest.id), "utf8")).trim()).not.toBe("");
 
     // The scheduler's first start puts the installed skill into the default skills folder.
     const placing = await startInstalled();
     await expect.poll(() => placing.output()).toContain(`skill: placed ${copy}\n`);
-    expect(await readFile(copy, "utf8")).toBe(shipped);
+    expect(await readFile(join(copy, "SKILL.md"), "utf8")).toBe(shipped);
+    expect(await filesUnder(copy)).toEqual(shippedFiles);
     await stopInstalled(placing);
     // The keeper it started goes too: this one never loaded node-pty, and the update retires its
     // build folder, which no process holds open.
     await stopKeeper(keeperSocket);
 
-    // An older version's copy, then an update: the restarted scheduler writes the new text.
-    await writeFile(copy, "---\nname: pomade-runner-jobs\n---\nThe older version's skill.\n");
+    // An older version's copy — other text, a reference file it lacked, one the new version dropped —
+    // then an update: the restarted scheduler makes the copy the new version's.
+    await writeFile(join(copy, "SKILL.md"), "---\nname: pomade-runner-jobs\n---\nThe older version's skill.\n");
+    await rm(join(copy, "reference/runtime.md"));
+    await writeFile(join(copy, "reference/dropped.md"), "# A file the new version no longer has\n");
     const second = await run(join(REPO, "install"), [], { env, cwd: tmp });
     expect(second.stdout).toContain(`Updated into ${installed}`);
     expect(second.code).toBe(0);
@@ -101,8 +108,8 @@ test("./install builds and installs Runner, whose scheduler puts the skill into 
 
     const running = await startInstalled();
     await expect.poll(() => running.output()).toContain(`skill: placed ${copy}\n`);
-    expect(await readFile(copy, "utf8")).toBe(shipped);
-    expect(await filesUnder(join(skillsFolder, "pomade-runner-jobs"))).toEqual(["SKILL.md"]);
+    expect(await readFile(join(copy, "SKILL.md"), "utf8")).toBe(shipped);
+    expect(await filesUnder(copy)).toEqual(shippedFiles);
     // No agent's skills folder, and not the user's, gained anything.
     expect(await filesUnder(join(folders.workspace, "Agents"))).toEqual(agentsBefore);
     expect(await filesUnder(join(userHome, ".claude"))).toEqual(userBefore);
@@ -115,11 +122,11 @@ test("./install builds and installs Runner, whose scheduler puts the skill into 
     expect(version.stdout).toContain(`pomade-runner ${manifest.version}\nscheduler: running — ${manifest.version}, pid ${running.child.pid},`);
 
     // A changed skills folder moves the skill; the old folder's copy goes, the folder around it stays.
-    const moved = join(folders.workspace, "Apps/pomade-runner/skills-test/pomade-runner-jobs/SKILL.md");
+    const moved = join(folders.workspace, "Apps/pomade-runner/skills-test/pomade-runner-jobs");
     await mkdir(join(folders.workspace, "Apps/pomade-runner"), { recursive: true });
     await writeFile(join(folders.workspace, "Apps/pomade-runner/settings.yaml"), "skills-folder: Apps/pomade-runner/skills-test/\n");
     await expect.poll(() => running.output()).toContain(`skill: placed ${moved}\n`);
-    expect(await readFile(moved, "utf8")).toBe(shipped);
+    expect(await filesUnder(moved)).toEqual(shippedFiles);
     await expect.poll(() => running.output()).toContain(`skill: removed the copy at ${join(skillsFolder, "pomade-runner-jobs")}\n`);
     expect(existsSync(join(skillsFolder, "pomade-runner-jobs"))).toBe(false);
     expect(existsSync(skillsFolder)).toBe(true);

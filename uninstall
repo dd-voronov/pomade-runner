@@ -1,6 +1,6 @@
 #!/bin/sh
 # Removes Runner from Pomade: the installed app, then the agent skill's copy Runner put into the
-# workspace's skills folder from this Mac (only when the folder holds Runner's copy alone).
+# workspace's skills folder from this Mac (only when the folder is Runner's copy).
 #
 #   ./uninstall            from the dev Pomade
 #   ./uninstall --stable   from the stable Pomade — only on the Owner's explicit word

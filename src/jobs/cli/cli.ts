@@ -60,15 +60,16 @@ Usage:
                                  sub-folder of ${JOBS_FOLDER}/ its jobs sit in (needs Pomade
                                  running)
   ${COMMAND} list                 every job: its kind, trigger in words, next run and last result
-  ${COMMAND} run <job>            run a job now, by its id or name: a script or git job runs (or
-                                 queues behind its run going, as its overlap says); a service
-                                 starts — one stopped by you or failed too
+  ${COMMAND} run <job>            run a job now, by its id or name: a script, agent or git job
+                                 runs (or queues behind its run going, as its overlap says); a
+                                 service starts — one stopped by you or failed too
   ${COMMAND} history [job]        the latest ${HISTORY_LIMIT} finished runs and service events, newest
                                  first: of every job, or one; first, each job the switch holds:
                                  held · N runs so far
   ${COMMAND} runs                 the runs going — running, queued and what each waits for — the
                                  switch, and what needs you
-  ${COMMAND} pause [low|all]      hold scheduled runs: of low-priority jobs, or all (the default);
+  ${COMMAND} pause [low|all]      hold the runs Runner starts by itself — scheduled, hooks,
+                                 chains, catch-ups — of low-priority jobs, or all (the default);
                                  Run now still runs, services keep running
   ${COMMAND} resume               let held runs go: the late ones follow their missed-run policy
   ${COMMAND} resume-job <job>     let hooks and chains fire a job the loop guard paused again
@@ -423,7 +424,7 @@ async function jobCommand(name: JobCommand, job: string, deps: CliDeps): Promise
 }
 
 /** The choices `missed` takes, as typed. */
-const MISSED_CHOICES = ["run-once", "run-all", "run-at", "skip"] as const;
+export const MISSED_CHOICES = ["run-once", "run-all", "run-at", "skip"] as const;
 const MISSED_USAGE = `${COMMAND} missed <job> run-once|run-all|run-at <time>|skip`;
 
 /** `missed <job> <choice> [time]`: the person's choice for a job's missed runs. */

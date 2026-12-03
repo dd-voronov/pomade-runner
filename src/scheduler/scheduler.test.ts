@@ -224,7 +224,7 @@ describe("scheduler", () => {
       ...supervision,
       state: stateFolderOf(join(dir, "ud")),
       postNotice,
-      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/SKILL.md", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession,
+      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession,
     });
     if (result.status !== "started") throw new Error(`not started: ${result.status}`);
     running.push(result.scheduler);
@@ -303,7 +303,7 @@ describe("scheduler", () => {
       ...supervision,
       state: stateFolderOf(join(dir, "ud")),
       postNotice,
-      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/SKILL.md", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession,
+      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession,
     });
     expect(result).toEqual({ status: "already-running" });
     expect(second.refreshes).toBe(0);
@@ -365,7 +365,7 @@ describe("scheduler", () => {
 
   it("refuses a socket path macOS cannot bind", async () => {
     socketPath = join(dir, "x".repeat(120), "scheduler.sock");
-    const result = await startScheduler({ socketPath, clock: { now: () => now }, tickMs: 1000, log: () => undefined, linkPomade: () => ({ stop: () => undefined }), workspace: join(dir, "ws"), sessions, ...supervision, state: stateFolderOf(join(dir, "ud")), postNotice, pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/SKILL.md", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession });
+    const result = await startScheduler({ socketPath, clock: { now: () => now }, tickMs: 1000, log: () => undefined, linkPomade: () => ({ stop: () => undefined }), workspace: join(dir, "ws"), sessions, ...supervision, state: stateFolderOf(join(dir, "ud")), postNotice, pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession });
     expect(result.status).toBe("failed");
   });
 
@@ -409,7 +409,7 @@ describe("scheduler and the job files", () => {
       ...supervision,
       state: stateFolderOf(join(dir, "ud")),
       postNotice,
-      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/SKILL.md", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession,
+      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession,
     });
     if (result.status !== "started") throw new Error(`not started: ${result.status}`);
     running.push(result.scheduler);
@@ -624,7 +624,7 @@ describe("scheduler and runs", () => {
       sessions,
       ...supervision,
       postNotice: noticePoster(join(dir, "ud"), log),
-      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/SKILL.md", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession,
+      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession,
     });
     if (result.status !== "started") throw new Error(`not started: ${result.status}`);
     running.push(result.scheduler);
@@ -894,7 +894,7 @@ describe("scheduler and Pomade's hooks", () => {
       sessions,
       ...supervision,
       postNotice: noticePoster(join(dir, "ud"), log),
-      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/SKILL.md",
+      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs",
       turns: new FakeTurns(),
       shell: "/bin/sh",
       launchPomade: noLaunch,

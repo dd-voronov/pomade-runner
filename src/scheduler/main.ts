@@ -30,8 +30,8 @@ declare const KEEPER_VERSION: string;
 
 /** The keeper's entry, next to this one in the build folder. */
 const KEEPER_ENTRY = join(dirname(fileURLToPath(import.meta.url)), "keeper.mjs");
-/** The agent skill in the build folder (`skills/` beside `backend/`). */
-const SKILL_SOURCE = join(dirname(fileURLToPath(import.meta.url)), "..", "skills", "pomade-runner-jobs", "SKILL.md");
+/** The agent skill's folder in the build (`skills/` beside `backend/`). */
+const SKILL_SOURCE = join(dirname(fileURLToPath(import.meta.url)), "..", "skills", "pomade-runner-jobs");
 
 const log = createLog(systemClock, (line) => process.stdout.write(line));
 

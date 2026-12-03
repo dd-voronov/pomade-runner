@@ -98,8 +98,8 @@ export interface SchedulerOptions {
   postNotice: PostNotice;
   /** The `pomade-git` command git jobs run. */
   pomadeGit: string;
-  /** The agent skill's file in the installed build (`skills/pomade-runner-jobs/SKILL.md`): its copy
-   *  is kept in the skills folder the settings name. */
+  /** The agent skill's folder in the installed build (`skills/pomade-runner-jobs/`): its copy is
+   *  kept in the skills folder the settings name. */
   skillSource: string;
   /** Following agent runs' turns in their sessions; closed when the scheduler stops. */
   turns: AgentTurns;

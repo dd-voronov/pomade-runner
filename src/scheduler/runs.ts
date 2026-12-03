@@ -51,7 +51,7 @@
 // - **Hooks and chains.** An event fires the jobs whose hook it matches (`hooks.ts`): Runner's own
 //   `login` once per login session (`login-session.ts`) — and the platform's
 //   events through `hook()`. A run that ends `done` or `failed` fires the jobs that follow it (`chains.ts`):
-//   a script or git job runs (trigger `chain`, linked to its parent), a service gets its action through the
+//   a script, agent or git job runs (trigger `chain`, linked to its parent), a service gets its action through the
 //   supervisor, recorded in the history. Every such firing passes the loop guard (`loop-guard.ts`)
 //   first: one too many within its window pauses the job until Resume. Hook and chain runs join the
 //   queue like any run; a hook run waits for the warm-up, a chain run does not.

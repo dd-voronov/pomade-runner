@@ -10,15 +10,17 @@ import { skillRecordPath, stateFolderOf } from "../../locations";
 
 const SKILL = "---\nname: pomade-runner-jobs\ndescription: Write Runner jobs.\n---\n\n# Jobs\n";
 const OLDER = "---\nname: pomade-runner-jobs\ndescription: Write Runner jobs.\n---\n\n# Jobs, the older version\n";
+const SCHEDULES = "# Schedules\n";
 
 let dir: string;
 let source: string;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "pr-skill-"));
-  source = join(dir, "build/skills/pomade-runner-jobs/SKILL.md");
-  await mkdir(join(source, ".."), { recursive: true });
-  await writeFile(source, SKILL);
+  source = join(dir, "build/skills/pomade-runner-jobs");
+  await mkdir(join(source, "reference"), { recursive: true });
+  await writeFile(join(source, "SKILL.md"), SKILL);
+  await writeFile(join(source, "reference/schedules.md"), SCHEDULES);
 });
 
 afterEach(async () => {
@@ -29,12 +31,21 @@ afterEach(async () => {
 
 const copyIn = (folder: string): string => join(dir, "ws", folder, "pomade-runner-jobs");
 
+/** Every file under `folder`, as sorted relative paths. */
+async function filesUnder(folder: string): Promise<string[]> {
+  return (await readdir(folder, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name).slice(folder.length + 1))
+    .sort();
+}
+
 describe("placing the skill", () => {
-  it("copies the installed skill into a skills folder it makes, as a real file", async () => {
+  it("copies the installed skill's every file into a skills folder it makes, as real files", async () => {
     const result = await placeSkill({ source, skillsFolder: join(dir, "ws/Knowledge/_skills/apps"), previous: null });
     expect(result).toEqual({ folder: copyIn("Knowledge/_skills/apps"), outcome: "written", problem: null, previous: null });
     expect(await readFile(join(copyIn("Knowledge/_skills/apps"), "SKILL.md"), "utf8")).toBe(SKILL);
-    expect(await readdir(copyIn("Knowledge/_skills/apps"))).toEqual(["SKILL.md"]);
+    expect(await readFile(join(copyIn("Knowledge/_skills/apps"), "reference/schedules.md"), "utf8")).toBe(SCHEDULES);
+    expect(await filesUnder(copyIn("Knowledge/_skills/apps"))).toEqual(["SKILL.md", "reference/schedules.md"]);
     expect((await stat(join(copyIn("Knowledge/_skills/apps"), "SKILL.md"))).isFile()).toBe(true);
   });
 
@@ -52,6 +63,23 @@ describe("placing the skill", () => {
     expect(await readFile(file, "utf8")).toBe(SKILL);
   });
 
+  it("mirrors the installed skill: a file it gained is added, a file it dropped is removed, with its folder", async () => {
+    const skills = join(dir, "ws/skills");
+    await writeFile(join(source, "reference/hooks.md"), "# Hooks\n");
+    await writeFile(join(source, "examples.md"), "# Examples\n");
+    await placeSkill({ source, skillsFolder: skills, previous: null });
+    expect(await filesUnder(copyIn("skills"))).toEqual(["SKILL.md", "examples.md", "reference/hooks.md", "reference/schedules.md"]);
+
+    await rm(join(source, "reference"), { recursive: true });
+    await rm(join(source, "examples.md"));
+    await mkdir(join(source, "more"));
+    await writeFile(join(source, "more/commands.md"), "# Commands\n");
+    expect(await placeSkill({ source, skillsFolder: skills, previous: copyIn("skills") })).toMatchObject({ outcome: "written" });
+    expect(await filesUnder(copyIn("skills"))).toEqual(["SKILL.md", "more/commands.md"]);
+    expect(existsSync(join(copyIn("skills"), "reference"))).toBe(false);
+    expect(await placeSkill({ source, skillsFolder: skills, previous: copyIn("skills") })).toMatchObject({ outcome: "unchanged" });
+  });
+
   it("moves: the new copy is written, then the copy placed before is removed — its folder alone", async () => {
     await placeSkill({ source, skillsFolder: join(dir, "ws/old"), previous: null });
     await writeFile(join(dir, "ws/old/another.md"), "mine");
@@ -59,18 +87,19 @@ describe("placing the skill", () => {
     expect(result).toEqual({ folder: copyIn("new"), outcome: "written", problem: null, previous: { folder: copyIn("old"), removed: true } });
     expect(existsSync(copyIn("old"))).toBe(false);
     expect(await readdir(join(dir, "ws/old"))).toEqual(["another.md"]);
+    expect(await filesUnder(copyIn("new"))).toEqual(["SKILL.md", "reference/schedules.md"]);
     expect(await readFile(join(copyIn("new"), "SKILL.md"), "utf8")).toBe(SKILL);
   });
 
-  it("never removes a folder that is not Runner's copy alone; a previous copy already gone is nothing to move", async () => {
-    await placeSkill({ source, skillsFolder: join(dir, "ws/old"), previous: null });
-    await writeFile(join(copyIn("old"), "notes.md"), "the Owner's");
+  it("never removes a folder that is not Runner's copy; a previous copy already gone is nothing to move", async () => {
+    await mkdir(copyIn("old"), { recursive: true });
+    await writeFile(join(copyIn("old"), "SKILL.md"), "---\nname: another-skill\n---\n");
     expect((await placeSkill({ source, skillsFolder: join(dir, "ws/new"), previous: copyIn("old") })).previous).toEqual({
       folder: copyIn("old"),
       removed: false,
       left: "it holds something that is not Runner's copy of the skill",
     });
-    expect(await readdir(copyIn("old"))).toEqual(["SKILL.md", "notes.md"]);
+    expect(await readdir(copyIn("old"))).toEqual(["SKILL.md"]);
     expect((await placeSkill({ source, skillsFolder: join(dir, "ws/new"), previous: copyIn("gone") })).previous).toBeNull();
   });
 
@@ -86,10 +115,15 @@ describe("placing the skill", () => {
     await mkdir(at("named"), { recursive: true });
     await writeFile(join(at("named"), "SKILL.md"), "---\nname: something-else\n---\n");
     expect(await copyState(at("named"))).toBe("other");
-    await mkdir(at("more"), { recursive: true });
+    await mkdir(join(at("more"), "reference"), { recursive: true });
     await writeFile(join(at("more"), "SKILL.md"), SKILL);
-    await mkdir(join(at("more"), "references"));
-    expect(await copyState(at("more"))).toBe("other");
+    await writeFile(join(at("more"), "reference/schedules.md"), SCHEDULES);
+    expect(await copyState(at("more"))).toBe("ours");
+    await mkdir(at("no-skill"), { recursive: true });
+    await writeFile(join(at("no-skill"), "notes.md"), "notes");
+    expect(await copyState(at("no-skill"))).toBe("other");
+    await mkdir(join(at("skill-folder"), "SKILL.md"), { recursive: true });
+    expect(await copyState(at("skill-folder"))).toBe("other");
     await mkdir(join(at("link"), ".."), { recursive: true });
     await symlink(at("ours"), at("link"));
     expect(await copyState(at("link"))).toBe("other");
@@ -116,23 +150,24 @@ describe("placing the skill", () => {
     await chmod(join(dir, "ws/locked"), 0o555);
     const result = await placeSkill({ source, skillsFolder: join(dir, "ws/locked"), previous: copyIn("old") });
     expect(result).toMatchObject({ outcome: "failed", previous: null });
-    expect(result.problem).toMatch(new RegExp(`^cannot write ${join(copyIn("locked"), "SKILL.md")}: EACCES`));
+    expect(result.problem).toMatch(new RegExp(`^cannot write ${copyIn("locked")}: EACCES`));
     expect(existsSync(join(copyIn("old"), "SKILL.md"))).toBe(true);
   });
 
   it("reports an installed skill it cannot read", async () => {
-    expect(await placeSkill({ source: join(dir, "nowhere/SKILL.md"), skillsFolder: join(dir, "ws/skills"), previous: null })).toMatchObject({
+    expect(await placeSkill({ source: join(dir, "nowhere/pomade-runner-jobs"), skillsFolder: join(dir, "ws/skills"), previous: null })).toMatchObject({
       outcome: "failed",
       problem: expect.stringMatching(/^cannot read the installed skill: ENOENT/) as string,
     });
     expect(existsSync(join(dir, "ws"))).toBe(false);
   });
 
-  it("removes Runner's copy for uninstall, nothing else", async () => {
+  it("removes Runner's copy for uninstall, whole, nothing else", async () => {
     await placeSkill({ source, skillsFolder: join(dir, "ws/skills"), previous: null });
+    await writeFile(join(dir, "ws/skills/another.md"), "mine");
     expect(await removeCopy(copyIn("skills"))).toEqual({ folder: copyIn("skills"), removed: true });
     expect(existsSync(copyIn("skills"))).toBe(false);
-    expect(existsSync(join(dir, "ws/skills"))).toBe(true);
+    expect(await readdir(join(dir, "ws/skills"))).toEqual(["another.md"]);
     expect(await removeCopy(copyIn("skills"))).toBeNull();
   });
 });
@@ -148,7 +183,7 @@ describe("the scheduler's hold on the skill", () => {
     expect(keeper.report()).toEqual({ folder: copyIn("Knowledge/_skills/apps"), problem: null });
     expect(await readSkillRecord(record)).toBe(copyIn("Knowledge/_skills/apps"));
     await keeper.place();
-    expect(lines).toEqual([`skill: placed ${join(copyIn("Knowledge/_skills/apps"), "SKILL.md")}`, `skill: in place at ${join(copyIn("Knowledge/_skills/apps"), "SKILL.md")}`]);
+    expect(lines).toEqual([`skill: placed ${copyIn("Knowledge/_skills/apps")}`, `skill: in place at ${copyIn("Knowledge/_skills/apps")}`]);
 
     folder = join(dir, "ws/locked");
     await mkdir(folder, { recursive: true });
@@ -162,7 +197,7 @@ describe("the scheduler's hold on the skill", () => {
     await chmod(folder, 0o755);
     await keeper.place();
     expect(keeper.report()).toEqual({ folder: copyIn("locked"), problem: null });
-    expect(lines.slice(3)).toEqual([`skill: placed ${join(copyIn("locked"), "SKILL.md")}`, `skill: removed the copy at ${copyIn("Knowledge/_skills/apps")}`]);
+    expect(lines.slice(3)).toEqual([`skill: placed ${copyIn("locked")}`, `skill: removed the copy at ${copyIn("Knowledge/_skills/apps")}`]);
     expect(existsSync(copyIn("Knowledge/_skills/apps"))).toBe(false);
     expect(await readSkillRecord(record)).toBe(copyIn("locked"));
   });
