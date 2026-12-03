@@ -2,7 +2,9 @@
 // up the provider's idle title, works on the prompt (the provider's working title, a few lines of
 // output), goes idle again with its answer on screen above its empty prompt — Claude's composer, a
 // "❯" row between two rules over its footer; Codex's "›" row with its faint placeholder over its
-// footer — and ends on the exit command typed into it (`/exit`, then Enter) — or on Ctrl+C. Words in the prompt script it: `[exit-early]` ends it with
+// footer — and ends on the exit command typed into it (`/exit`, then Enter) — or on Ctrl+C. Ending on
+// the exit command it says "Bye."; Claude then, as Claude Code does once its screen is gone, leaves
+// a row of that screen and "Resume this session with: claude --resume <id>". Words in the prompt script it: `[exit-early]` ends it with
 // status 0 while it works; `[slow]` makes the turn last 4 s, `[long]` 15 s; `[ask]` puts up a permission prompt
 // midway — the provider's dialog, as the kit's scanner reads it — and waits for the answer: `1` or
 // Enter allows it and the turn goes on, Esc (or the provider's "No") denies it and the turn ends
@@ -142,6 +144,12 @@ const leaveComposer = () => {
   composed = false;
   process.stdout.write(provider === "claude" ? "\x1b[1A\r\x1b[J" : "\r\x1b[J");
 };
+/** Its goodbye to the exit command, and the end. */
+const goodbye = () => {
+  process.stdout.write("Bye.\r\n");
+  if (provider === "claude") process.stdout.write(`  ⏵⏵ bypass permissions on (shift+tab to cycle)\r\n\r\nResume this session with:\r\nclaude --resume ${id}\r\n`);
+  process.exit(0);
+};
 /** An exit command while background work goes: a moment of work, then the dialog under the idle title. */
 const askOnExit = () => {
   title(`${WORKING[0]} Working`);
@@ -150,8 +158,8 @@ const askOnExit = () => {
     title(IDLE);
     exitQuestion = (key) => {
       if (key === "1" || key === "\r") {
-        process.stdout.write("\r\nBye.\r\n");
-        process.exit(0);
+        process.stdout.write("\r\n");
+        goodbye();
       }
       if (key !== "2" && (key !== "\x1b" || prompt.includes("[esc-ignored]"))) return;
       exitQuestion = null;
@@ -233,8 +241,7 @@ const listen = () => {
             again();
             continue;
           }
-          process.stdout.write("Bye.\r\n");
-          process.exit(0);
+          goodbye();
         }
         composer();
       } else {

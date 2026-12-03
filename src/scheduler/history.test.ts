@@ -223,6 +223,16 @@ describe("history", () => {
     expect(await readOutput(file)).toEqual({ text: "first line\nsecond line\nthird\n", truncated: false, missing: false });
     expect(await readOutput(file, 15)).toEqual({ text: "third\n", truncated: true, missing: false });
     expect(await readOutput(join(state, "missing.log"))).toEqual({ text: "", truncated: false, missing: true });
+    // Up to a byte: the log as it was then.
+    expect(await readOutput(file, 15, 23)).toEqual({ text: "second line\n", truncated: true, missing: false });
+    expect(await readOutput(file, undefined, 1000)).toEqual({ text: "first line\nsecond line\nthird\n", truncated: false, missing: false });
+  });
+
+  it("keeps a run's last lines up to a byte of its log: what came after is left out", async () => {
+    const file = join(dir, "run.log");
+    const screen = "⎿  API Error: Not logged in\r\n❯ \r\n";
+    await writeFile(file, `${screen}Bye.\r\nResume this session with:\r\n`);
+    expect(await lastLines(file, 20, Buffer.byteLength(screen))).toEqual(["⎿  API Error: Not logged in", "❯ "]);
   });
 
   it("keeps a run's last lines, plain, cut long, without trailing blank lines", async () => {

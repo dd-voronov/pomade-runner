@@ -88,6 +88,10 @@ export interface AgentRun {
   exit: string;
   /** When Runner typed `exit` once the turn was done (epoch ms, the scheduler's clock); `null` before. */
   exitSentAt: number | null;
+  /** How long the run's output log was (bytes) when Runner last typed `exit` — where the agent's
+   *  screen at its turn's end stops and its goodbye to the command starts; `null` before, or when
+   *  the log could not be read. */
+  exitLogBytes: number | null;
   /** The agent works on past the exit command's own moment of work (`WORKS_AGAIN_MS`) with no idle
    *  and no prompt for the person seen since: the exit wait does not stop it, and an exit of its own
    *  still ends the run as the command's. Its turn's next end types the command again. */
@@ -569,7 +573,7 @@ function isAgentWait(value: unknown): value is AgentWait {
 
 function isAgentRun(value: unknown): value is AgentRun {
   if (!isRecord(value)) return false;
-  const { agent, name, provider, mode, modeName, sessionId, cwd, startedAt, exit, exitSentAt, workedOn, worked, waiting, waitedMs, background, answered } = value;
+  const { agent, name, provider, mode, modeName, sessionId, cwd, startedAt, exit, exitSentAt, exitLogBytes, workedOn, worked, waiting, waitedMs, background, answered } = value;
   return (
     typeof worked === "boolean" &&
     Array.isArray(answered) &&
@@ -587,6 +591,7 @@ function isAgentRun(value: unknown): value is AgentRun {
     typeof startedAt === "string" &&
     typeof exit === "string" &&
     nullableNumber(exitSentAt) &&
+    nullableNumber(exitLogBytes) &&
     typeof workedOn === "boolean"
   );
 }
@@ -714,7 +719,7 @@ export function isRunRecord(value: unknown): value is RunRecord {
  *  and its wait as one whose rows were not read. */
 export function withAgentDefaults(agent: unknown): unknown {
   if (!isRecord(agent)) return agent ?? null;
-  const run: Record<string, unknown> = { worked: true, waiting: null, waitedMs: 0, background: null, answered: [], workedOn: false, ...agent };
+  const run: Record<string, unknown> = { worked: true, waiting: null, waitedMs: 0, background: null, answered: [], workedOn: false, exitLogBytes: null, ...agent };
   return isRecord(run.waiting) ? { ...run, waiting: { lines: [], ...run.waiting } } : run;
 }
 

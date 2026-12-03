@@ -6,7 +6,7 @@
 
 process.env.TZ = "Europe/Madrid";
 
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -18,7 +18,7 @@ import type { RunFinishedPayload, RunStartedPayload } from "../integrations/runn
 import { checkJobs } from "../jobs/check";
 import type { JobsSnapshot } from "../jobs/model";
 import { recordsFolderOf, runsRecordPath, stateFolderOf } from "../locations";
-import { AGENT_EXIT_WAIT_MS, agentArgv, agentEnd, answeredEnd, lookupWindow, NOT_STARTED_MS, notStartedMs, pickSession } from "./agent-runs";
+import { AGENT_EXIT_WAIT_MS, agentArgv, agentEnd, answeredEnd, lastLinesEnd, lookupWindow, NOT_STARTED_MS, notStartedMs, pickSession } from "./agent-runs";
 import { createHistory, keepOutputLog } from "./history";
 import { parseRunRecord, type ActiveRun, type AgentRun, type RunRecord } from "./model";
 import { runFinishedPayload, runStartedPayload } from "./run-events";
@@ -166,7 +166,7 @@ describe("agent runs", () => {
     const cwd = await realpath(join(workspace, "Projects/x"));
     const line = `claude '--session-id' '${sessionId}' 'Write my morning summary.'`;
     expect(spawn?.command).toMatchObject({ title: "Morning summary", argv: ["/bin/zsh", "-l", "-i", "-c", line], cwd, background: true });
-    expect(run.agent).toEqual({ agent: "claude", name: "Claude", provider: "claude", mode: "normal", modeName: "Normal", sessionId, cwd, startedAt: new Date(now).toISOString(), exit: "/exit", exitSentAt: null, worked: true, waiting: null, waitedMs: 0, background: null, answered: [], workedOn: false });
+    expect(run.agent).toEqual({ agent: "claude", name: "Claude", provider: "claude", mode: "normal", modeName: "Normal", sessionId, cwd, startedAt: new Date(now).toISOString(), exit: "/exit", exitSentAt: null, exitLogBytes: null, worked: true, waiting: null, waitedMs: 0, background: null, answered: [], workedOn: false });
     expect(turns.watched()).toEqual([run.session]);
   });
 
@@ -203,23 +203,27 @@ describe("agent runs", () => {
     expect(runStartedPayload({ ...event, kind: "script", agent: null })).not.toHaveProperty("terminal");
   });
 
-  it("fails a run whose turn ended without an answer: the agent still gets its exit command, its last lines keep its screen", async () => {
+  it("fails a run whose turn ended without an answer: the agent still gets its exit command, its last lines keep its screen as the turn ended", async () => {
     agents.message = null;
     const run = await runNow();
     const session = run.session ?? "";
     const log = sessions.sessions.get(session)?.log ?? "";
     await mkdir(dirname(log), { recursive: true });
-    await writeFile(log, "⎿ API Error: Not logged in · Please run /login\n> /exit\nBye.\n");
+    const screen = "● Write the digest.\n  ⎿  API Error: Not logged in · Please run /login\n────\n❯ \n────\n";
+    await writeFile(log, screen);
     turns.done(session);
     await runs.tick();
     expect(turns.typed).toEqual([{ session, text: "/exit" }]);
+    expect(runs.active()[0]?.agent?.exitLogBytes).toBe(Buffer.byteLength(screen));
     expect(agents.asked).toEqual([]);
+    // Its goodbye to the exit command, as Claude Code leaves it once its screen is gone.
+    await appendFile(log, "> /exit\nBye.\n  ⏵⏵ bypass permissions on\n\nResume this session with:\nclaude --resume s1\n");
     sessions.end(session, "exited", 0);
     await runs.tick();
     expect(agents.asked).toEqual([run.agent?.sessionId]);
     const record = finished[0];
     expect(record).toMatchObject({ state: "failed", reason: "the agent's turn ended without an answer", exitCode: 0 });
-    expect(record?.lastLines).toContain("⎿ API Error: Not logged in · Please run /login");
+    expect(record?.lastLines).toEqual(["● Write the digest.", "  ⎿  API Error: Not logged in · Please run /login", "────", "❯ ", "────"]);
     if (record === undefined) throw new Error("no run");
     expect(runFinishedPayload(record)).toMatchObject({ result: "failed" });
   });
@@ -1115,7 +1119,7 @@ describe("agent runs", () => {
 });
 
 describe("agent run rules", () => {
-  const agent: AgentRun = { agent: "claude", name: "Claude", provider: "claude", mode: "normal", modeName: "Normal", sessionId: "s1", cwd: "/ws", startedAt: "2026-11-18T11:00:00.000Z", exit: "/exit", exitSentAt: null, worked: true, waiting: null, waitedMs: 0, background: null, answered: [], workedOn: false };
+  const agent: AgentRun = { agent: "claude", name: "Claude", provider: "claude", mode: "normal", modeName: "Normal", sessionId: "s1", cwd: "/ws", startedAt: "2026-11-18T11:00:00.000Z", exit: "/exit", exitSentAt: null, exitLogBytes: null, worked: true, waiting: null, waitedMs: 0, background: null, answered: [], workedOn: false };
   const end = { state: "done" as const, reason: null, exitCode: 0, signal: null, limitHit: null };
 
   it("runs the line in the shell, interactive and login", () => {
@@ -1152,6 +1156,17 @@ describe("agent run rules", () => {
     expect(answeredEnd(crashed, "none")).toEqual(crashed);
     const byYou = { ...end, state: "stopped-by-you" as const };
     expect(answeredEnd(byYou, "none")).toEqual(byYou);
+  });
+
+  it("ends the last lines of a run failed for no answer where Runner typed the exit command; any other run's at its log's end", () => {
+    const failed = { ...end, state: "failed" as const, reason: "the agent's turn ended without an answer" };
+    const typed = { ...agent, exitSentAt: 1, exitLogBytes: 640 };
+    expect(lastLinesEnd(failed, typed)).toBe(640);
+    expect(lastLinesEnd(failed, { ...typed, exitLogBytes: null })).toBeNull();
+    expect(lastLinesEnd(end, typed)).toBeNull();
+    expect(lastLinesEnd({ ...failed, reason: "the agent still had background work when Runner ended it" }, typed)).toBeNull();
+    expect(lastLinesEnd({ ...failed, reason: "the agent exited before its turn was done" }, { ...agent, exitSentAt: null })).toBeNull();
+    expect(lastLinesEnd({ ...end, state: "failed", exitCode: 1 }, null)).toBeNull();
   });
 
   it("looks around the start, and picks the session that started nearest it", () => {

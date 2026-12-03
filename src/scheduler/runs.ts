@@ -65,7 +65,7 @@
 // waiting.
 
 import { randomBytes, randomUUID } from "node:crypto";
-import { access, constants, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { access, constants, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { isGitRunOutput, type GitRunOutput, type NoticeParams } from "pomade-kit/protocol";
@@ -81,7 +81,7 @@ import type { ChainActionOutcome, RunnerSession } from "../keeper/model";
 import { jobIdOf } from "../keeper/services";
 import type { Sessions } from "../keeper/sessions";
 import { liveOutputLogPath, runsRecordPath, type RecordsFolder, type StateFolder } from "../locations";
-import { AGENT_EXIT_WAIT_MS, agentArgv, FREE_TEXT_OPTIONS, agentEnd, answeredEnd, KEYCHAIN_LOST, lookupWindow, NOT_STARTED_MS, pickSession, SESSION_LOOKUP_EVERY_MS, type TurnAnswer } from "./agent-runs";
+import { AGENT_EXIT_WAIT_MS, agentArgv, FREE_TEXT_OPTIONS, agentEnd, answeredEnd, KEYCHAIN_LOST, lastLinesEnd, lookupWindow, NOT_STARTED_MS, pickSession, SESSION_LOOKUP_EVERY_MS, type TurnAnswer } from "./agent-runs";
 import { chainCause, followers, parentResult } from "./chains";
 import type { Clock } from "./clock";
 import { decideStart as decideLogin, type LoginSession, type LoginRecord } from "./login-session";
@@ -97,6 +97,7 @@ import {
   dayTime,
   durationWords,
   isActiveRun,
+  LAST_LINES,
   limitWords,
   missedRunsWords,
   NEXT_UP_RUNS,
@@ -728,7 +729,7 @@ export function createRuns(options: RunsOptions): Runs {
         command: spec.line,
         argv: agentArgv(options.shell, spec.line),
         cwd,
-        agent: { agent: agent.id, name: agent.name, provider: agent.provider, mode: mode.id, modeName: mode.name, sessionId: spec.sessionId, cwd, startedAt: new Date().toISOString(), exit: spec.exit, exitSentAt: null, workedOn: false, worked: false, waiting: null, waitedMs: 0, background: null, answered: [] },
+        agent: { agent: agent.id, name: agent.name, provider: agent.provider, mode: mode.id, modeName: mode.name, sessionId: spec.sessionId, cwd, startedAt: new Date().toISOString(), exit: spec.exit, exitSentAt: null, exitLogBytes: null, workedOn: false, worked: false, waiting: null, waitedMs: 0, background: null, answered: [] },
       };
     } catch (err) {
       return `cannot start — ${errorText(err)}`;
@@ -1205,9 +1206,18 @@ export function createRuns(options: RunsOptions): Runs {
 
   /** An agent run's turn is done: type its exit command, once — again only after the agent declined
    *  it for its background work and went idle (`backgroundWork`). */
-  function endTurn(job: string, id: string): void {
-    const run = active.find((candidate) => candidate.job === job && candidate.run === id && candidate.state === "running");
-    if (run?.agent == null || run.session === null || (run.agent.exitSentAt !== null && !run.agent.workedOn)) return;
+  async function endTurn(job: string, id: string): Promise<void> {
+    const due = (): ActiveRun | undefined => {
+      const run = active.find((candidate) => candidate.job === job && candidate.run === id && candidate.state === "running");
+      return run?.agent == null || run.session === null || (run.agent.exitSentAt !== null && !run.agent.workedOn) ? undefined : run;
+    };
+    const going = due();
+    if (going === undefined) return;
+    // The log as the agent's screen left it at the turn's end, before any goodbye to the command.
+    const bytes = going.log === null ? null : await logBytes(going.log);
+    const run = due();
+    if (run?.agent == null || run.session === null) return;
+    run.agent.exitLogBytes = bytes;
     run.agent.exitSentAt = now().getTime();
     run.agent.workedOn = false;
     run.agent.background = null;
@@ -1215,6 +1225,16 @@ export function createRuns(options: RunsOptions): Runs {
     save();
     log(`run ${job} ${id}: the agent's turn is done; typing ${run.agent.exit}`);
     options.turns.type(run.session, run.agent.exit);
+  }
+
+  /** How long an output log is now (bytes); `null` when it cannot be read, said in the log. */
+  async function logBytes(file: string): Promise<number | null> {
+    try {
+      return (await stat(file)).size;
+    } catch (err) {
+      log(`cannot read the size of ${file} — ${errorText(err)}`);
+      return null;
+    }
   }
 
   /** An agent run's agent is idle with background work going (`going`) — its turn ended so, or it
@@ -1336,7 +1356,7 @@ export function createRuns(options: RunsOptions): Runs {
       const durationMs = session?.info.exit == null ? null : Math.max(0, session.info.exit.at - session.info.startedAt);
       const endedAt = durationMs !== null && run.startedAt !== null ? run.startedAt + durationMs : now().getTime();
       const output = run.log ?? session?.log ?? null;
-      const lines = output === null ? [] : await lastLines(output);
+      const lines = output === null ? [] : await lastLines(output, LAST_LINES, lastLinesEnd(end, run.agent));
       const result = run.kind === "git" ? options.gitResult(run.job, run.run) : null;
       const how = result === null ? { ...end, git: null, lastLines: lines } : gitRunEnd(end, await readGitResult(result), lines);
       log(`run ${run.job} ${run.run}: ${how.state}${how.exitCode === null ? "" : ` — exit ${how.exitCode}`}${how.reason === null ? "" : ` — ${how.reason}`}`);

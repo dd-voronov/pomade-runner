@@ -323,9 +323,9 @@ export function createHistory(records: RecordsFolder, state: StateFolder, log: L
   };
 }
 
-/** The end of a log, at most `maxBytes` of it; an empty, missing output when the file cannot be
- *  read. */
-export async function readOutput(file: string, maxBytes = OUTPUT_MAX_BYTES): Promise<RunOutput> {
+/** The end of a log, at most `maxBytes` of it — of its first `upTo` bytes when given; an empty,
+ *  missing output when the file cannot be read. */
+export async function readOutput(file: string, maxBytes = OUTPUT_MAX_BYTES, upTo: number | null = null): Promise<RunOutput> {
   let handle;
   try {
     handle = await open(file, "r");
@@ -333,7 +333,7 @@ export async function readOutput(file: string, maxBytes = OUTPUT_MAX_BYTES): Pro
     return { text: "", truncated: false, missing: true };
   }
   try {
-    const { size } = await handle.stat();
+    const size = Math.min((await handle.stat()).size, upTo ?? Number.POSITIVE_INFINITY);
     const length = Math.min(size, maxBytes);
     const buffer = Buffer.alloc(length);
     await handle.read(buffer, 0, length, size - length);
@@ -346,10 +346,11 @@ export async function readOutput(file: string, maxBytes = OUTPUT_MAX_BYTES): Pro
   }
 }
 
-/** The last `count` lines of a run's output with their colours (`styledText`), each cut to
- *  `LINE_MAX` characters of its text; trailing empty lines left out. */
-export async function lastLines(file: string, count = LAST_LINES): Promise<string[]> {
-  const { text } = await readOutput(file, TAIL_BYTES);
+/** The last `count` lines of a run's output — of its first `upTo` bytes when given — with their
+ *  colours (`styledText`), each cut to `LINE_MAX` characters of its text; trailing empty lines left
+ *  out. */
+export async function lastLines(file: string, count = LAST_LINES, upTo: number | null = null): Promise<string[]> {
+  const { text } = await readOutput(file, TAIL_BYTES, upTo);
   const lines = outputLines(text);
   while (lines.length > 0 && lineText(lines.at(-1) ?? []).trim() === "") lines.pop();
   return lines.slice(-count).map((line) => styledText(cutLine(line, LINE_MAX)));

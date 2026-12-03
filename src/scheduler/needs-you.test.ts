@@ -83,7 +83,7 @@ describe("runNotice", () => {
   });
 
   it("a failed agent run's notice says the agent's error, the line before the exit command Runner typed — not its goodbye", () => {
-    const agent: AgentRun = { agent: "claude", name: "Claude", provider: "claude", mode: "normal", modeName: "Normal", sessionId: "s1", cwd: "/ws", startedAt: "2026-11-17T12:00:00.000Z", exit: "/exit", exitSentAt: T0, workedOn: false, worked: true, waiting: null, waitedMs: 0, background: null, answered: [] };
+    const agent: AgentRun = { agent: "claude", name: "Claude", provider: "claude", mode: "normal", modeName: "Normal", sessionId: "s1", cwd: "/ws", startedAt: "2026-11-17T12:00:00.000Z", exit: "/exit", exitSentAt: T0, exitLogBytes: null, workedOn: false, worked: true, waiting: null, waitedMs: 0, background: null, answered: [] };
     const screen = ["● Write my morning summary.", "  ⎿  API Error: Not logged in · Please run /login", "", "╭──────────╮", "│ >        │", "╰──────────╯", "> /exit", "Bye."];
     const unanswered = record("failed", { kind: "agent", agent, reason: "the agent's turn ended without an answer", exitCode: 0, lastLines: screen });
     expect(runNotice(unanswered, "on-failure")?.body).toBe("the agent's turn ended without an answer · ⎿  API Error: Not logged in · Please run /login");

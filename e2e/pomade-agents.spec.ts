@@ -5,8 +5,8 @@
 // (`pomade.spec.ts`). A run starts the agent in the job's folder through the launch spec, its turn
 // completes, Runner types `/exit`, and the run is done with its session; Full autonomy passes the
 // agent's autonomy argument; an agent that ends before its turn is done fails, and so does one
-// whose turn ends without an answer (an API error) — noticed, a Needs-you item, its screen on the
-// card; a Codex run's session
+// whose turn ends without an answer (an API error) — noticed, a Needs-you item, its screen as the
+// turn ended on the card, not its goodbye to `/exit`; a Codex run's session
 // is found by folder and start time; the fixture app hears `run.started` and `run.finished` with the
 // session and the started-by-Runner flag; the done card shows the last message, and Open session
 // resumes it in a Pomade agent tab. An agent that asks for permission waits for you — a notice, a
@@ -217,7 +217,9 @@ test.describe("agent runs in Pomade", () => {
     expect(record).toMatchObject({ kind: "agent", state: "done", exitCode: 0, reason: null, agent: { agent: "claude", name: "Claude", mode: "normal", modeName: "Normal", cwd: notes } });
     const sessionId = record.agent?.sessionId ?? "";
     expect(sessionId).toMatch(UUID);
+    // A done run's last lines are its log's end: the agent's goodbye to /exit.
     expect(record.lastLines.join("\n")).toContain("Bye.");
+    expect(record.lastLines.join("\n")).toContain(`Resume this session with:\nclaude --resume ${sessionId}`);
     const session = await agents.session(sessionId);
     expect(session).toMatchObject({ cwd: notes, prompt: "Write my morning summary.", lastMessage: "**Done.** Write my morning summary." });
     expect(session.args).toEqual(["--session-id", sessionId, "Write my morning summary."]);
@@ -521,8 +523,12 @@ test.describe("agent runs in Pomade", () => {
     const record = await runToEnd("unanswered");
     expect(record).toMatchObject({ state: "failed", reason: "the agent's turn ended without an answer", exitCode: 0 });
     expect(record.agent?.exitSentAt).toEqual(expect.any(Number));
+    // Its last lines are the agent's screen as the turn ended, its error last — not its goodbye to
+    // /exit: Claude's "Resume this session with:" over a row left of its screen.
     expect(record.lastLines.join("\n")).toContain("Not logged in · Please run /login");
-    expect(record.lastLines.join("\n")).toContain("Bye.");
+    expect(record.lastLines.join("\n")).not.toContain("Bye.");
+    expect(record.lastLines.join("\n")).not.toContain("Resume this session");
+    expect(record.lastLines.join("\n")).not.toContain("/exit");
     expect((await agents.session(record.agent?.sessionId ?? "")).lastMessage).toBeNull();
     await expect.poll(() => needsYou()).toContain("run-failed:unanswered");
     await expect.poll(() => runnerNotices()).toContain("Unanswered failed");
@@ -535,6 +541,7 @@ test.describe("agent runs in Pomade", () => {
     await expect(tab().getByTestId("run-result")).toHaveText("Failed");
     await expect(dialog.getByTestId("run-why")).toHaveText("The agent's turn ended without an answer");
     await expect(dialog.getByTestId("run-last-lines")).toContainText("Not logged in · Please run /login");
+    await expect(dialog.getByTestId("run-last-lines")).not.toContainText("Resume this session");
     await expect(dialog.getByTestId("run-agent-note")).toHaveCount(0);
     await shoot(page, "pomade-agent-no-answer");
   });

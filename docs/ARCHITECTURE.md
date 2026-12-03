@@ -1095,9 +1095,12 @@ hooks, chains, History, notices and Needs you.
   messages. So a run read **done** is checked as it is recorded — the agent has exited by then, its
   transcript whole: Runner asks `sessions.lastMessage` for the run's session, and no message makes
   the run **failed**, "the agent's turn ended without an answer" (`answeredEnd`, `agent-runs.ts`).
-  The agent got its exit command and ended as any agent; its last lines keep its screen, which shows
-  the error; notices, Needs you, chains and hooks take it as any failed run. When the Agents app
-  cannot be asked — not answering, Pomade gone — or the run has no session id, the answer is unknown,
+  The agent got its exit command and ended as any agent; its last lines keep its screen as the
+  turn ended, which shows the error: the output log as it was when Runner typed the exit command
+  (its size then, `exitLogBytes` on the run's `AgentRun`; `lastLinesEnd`, `agent-runs.ts`), not the
+  agent's goodbye to that command — Claude's "Resume this session with: claude --resume …" over
+  what is left of its screen. Any other run's last lines are its log's end. Notices, Needs you,
+  chains and hooks take it as any failed run. When the Agents app cannot be asked — not answering, Pomade gone — or the run has no session id, the answer is unknown,
   not missing: the run is recorded **done**, the reason in the scheduler's log. The result card of
   such a run shows the reason and the last lines in place of the last message.
 - **Waiting for you.** A permission, trust, question or consent prompt, or a screen Runner does not know,

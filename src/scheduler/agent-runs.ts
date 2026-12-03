@@ -105,6 +105,15 @@ export function answeredEnd(end: SessionEnd, answer: TurnAnswer): SessionEnd {
   return { ...end, state: "failed", reason: NO_ANSWER_REASON };
 }
 
+/** Where an agent run's last lines end in its output log (bytes); `null` for its end. A run that
+ *  failed because its turn ended without an answer shows the agent's screen at the turn's end,
+ *  which says why — the log as it was when Runner typed the exit command — not the agent's
+ *  goodbye to that command (Claude's "Resume this session with: claude --resume …" over what is
+ *  left of its screen). Any other run shows its log's end. */
+export function lastLinesEnd(end: SessionEnd, agent: AgentRun | null): number | null {
+  return agent !== null && end.state === "failed" && end.reason === NO_ANSWER_REASON ? agent.exitLogBytes : null;
+}
+
 /** A line of the agent's input box or a rule: nothing but its frame, a prompt sign and blanks. */
 const FRAME = /^[\s─━═│┃╭╮╰╯┌┐└┘>›❯]*$/u;
 
