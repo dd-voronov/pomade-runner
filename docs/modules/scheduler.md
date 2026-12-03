@@ -14,10 +14,13 @@ sessions, writes history, posts notices and serves Runner's API. It works with P
 closed; an agent run needs Pomade up and has the scheduler open it
 ([`integrations`](index.md) `pomade-open.ts`), and the run that made it open Pomade gets its tab.
 
-The design — states, rules, numbers, data files — is in [ARCHITECTURE](../ARCHITECTURE.md): "Triggers", "Runs",
-"Project renamed", "Missed runs and load", "Services" (with "Service events"), "Settings",
-"Notifications", "Data and locations", "Interfaces", "The scheduler's control socket". This page is the code map and what a change must
-keep true.
+The design — states, rules, numbers, data files — is summed up in [ARCHITECTURE](../ARCHITECTURE.md) and
+in full on the design pages: [triggers](../design/triggers.md), [runs](../design/runs.md),
+[missed runs and load](../design/missed-runs-and-load.md),
+[sessions and services](../design/sessions-and-services.md),
+[notifications](../design/notifications.md), [the workspace and the records](../design/data.md),
+[interfaces](../design/interfaces.md) (with the control socket); the settings and data locations
+are in ARCHITECTURE. This page is the code map and what a change must keep true.
 
 ## What it does and its rules
 
@@ -115,7 +118,7 @@ keep true.
   (`queue.ts`, `Waits`). Agent runs (`agent-runs.ts` for the rules, the launch in `runs.ts`) and git
   runs (`git-runs.ts`) are script runs with their own command and end. A git job's repos are passed to
   `pomade-git` as the job file writes them; which repo an entry names, and so which of a run's
-  results is a repo's, is told by path ("Repos of a git job" in [`ARCHITECTURE.md`](../ARCHITECTURE.md)).
+  results is a repo's, is told by path ("Repos of a git job" in [`design/job-files.md`](../design/job-files.md)).
 - **Agent runs** — started in a keeper that reaches the macOS keychain: before the launch the
   scheduler runs the keychain check (`Sessions.checkKeychain`, `keychain.ts`); a keeper that fails it is
   replaced (`replaceKeeper`) and checked again. While other runs are going the agent run stays queued,

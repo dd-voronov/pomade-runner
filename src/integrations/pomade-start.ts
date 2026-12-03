@@ -1,5 +1,5 @@
 // Which Pomade launch a workspace's "Pomade started" hooks fired for, and which of its projects were
-// opened since (docs/ARCHITECTURE.md "Firing hooks"). `pomade.ready` is sticky — a scheduler that
+// opened since (docs/design/triggers.md "Firing hooks"). `pomade.ready` is sticky — a scheduler that
 // connects, or connects again, while the same Pomade runs hears it at once — so the event alone does
 // not say Pomade just started; its `startId` names the launch: new at every Pomade start, the same
 // over reconnects. The launch each workspace fired for, and the projects opened in it, are kept in

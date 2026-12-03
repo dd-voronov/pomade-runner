@@ -47,3 +47,18 @@ summary here, the file-by-file map, rules, invariants, tests and limits there.
 
 Every spec that starts processes tears down through `e2e/support/keeper.ts`: a process of the test
 world that outlives its teardown fails the run, naming it.
+
+## Test hooks
+
+Every part of the scheduler reads the time from the `Clock` it is given
+(`src/scheduler/clock.ts`). For a run of the real process, `POMADE_RUNNER_TICK_MS` shortens its
+1 s tick, and `POMADE_RUNNER_CLOCK` (an ISO date-time; without an offset, local time) starts its
+clock at another time, running `POMADE_RUNNER_CLOCK_RATE` times as fast (default 1) — so a day's
+schedule plays out in seconds. Unset, empty or invalid values mean the production ones. A tick
+due while the previous one still works is dropped. A wake is simulated the way it is detected:
+the scheduler process stopped (`SIGSTOP`) while its clock runs on, then continued — its next tick
+comes after a gap. A login is simulated the way it is detected too: `POMADE_RUNNER_LOGIN_SESSION`
+names the login session in place of the Mac's; the scheduler stopped, that value changed — the
+keeper kept, as at a log-out, or stopped too, as at a Mac restart — then the scheduler started. On a clock many times as fast a short stall of the machine is
+a gap of minutes too; the specs with caught-up runs, which a wake holds for the warm-up, run their
+clock at most 60 times as fast.
