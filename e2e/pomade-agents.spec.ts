@@ -319,7 +319,8 @@ test.describe("agent runs in Pomade", () => {
   test("a prompt that comes while the scheduler is down is read from the session's screen once it is back — it waits for you — and answered, the run is done", async () => {
     await writeFile(join(folders.workspace, "Apps/pomade-runner/jobs/late.md"), agentJob("Late ask", "codex", "Tidy later. [ask-late]"));
     expect((await run(join(folders.home, "bin", "pomade-runner"), ["run", "late"], { env: cleanEnv({ HOME: user }), cwd: tmp })).stderr).toBe("");
-    await expect.poll(async () => (await going("late"))?.state, { timeout: 15_000 }).toBe("running");
+    // Down once the agent works — its start may take long on a busy Mac: its prompt then comes 5 s on.
+    await expect.poll(async () => (await going("late"))?.agent?.worked, { timeout: 30_000 }).toBe(true);
     await scheduler?.kill();
     // The prompt comes 5 s into the turn, with no scheduler to see it.
     await new Promise((resolve) => setTimeout(resolve, 6_000));

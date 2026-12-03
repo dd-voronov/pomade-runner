@@ -192,6 +192,19 @@ describe("agent runs", () => {
     expect(contractProblems(runStartedPayload(started[0]), runFinishedPayload(record))).toEqual([]);
   });
 
+  it("types the exit command in the step that hears of the turn's end, the log's size read with it: nothing awaited in between, the agent's screen has not moved on", async () => {
+    const run = await runNow();
+    const session = run.session ?? "";
+    const log = sessions.sessions.get(session)?.log ?? "";
+    await mkdir(dirname(log), { recursive: true });
+    await writeFile(log, "● Done.\n❯ \n");
+    turns.done(session);
+    // The lane's own steps, and no I/O: a read of the disk would take a turn of the event loop.
+    for (let step = 0; step < 5; step++) await Promise.resolve();
+    expect(turns.typed).toEqual([{ session, text: "/exit" }]);
+    expect(runs.active()[0]?.agent?.exitLogBytes).toBe(Buffer.byteLength("● Done.\n❯ \n"));
+  });
+
   it("an agent run's run.started and run.finished name its keeper session as the terminal; a script run's events carry none", async () => {
     const run = await runNow();
     const session = run.session ?? "";

@@ -65,7 +65,8 @@
 // waiting.
 
 import { randomBytes, randomUUID } from "node:crypto";
-import { access, constants, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { statSync } from "node:fs";
+import { access, constants, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { isGitRunOutput, type GitRunOutput, type NoticeParams } from "pomade-kit/protocol";
@@ -1223,19 +1224,15 @@ export function createRuns(options: RunsOptions): Runs {
   }
 
   /** An agent run's turn is done: type its exit command, once — again only after the agent declined
-   *  it for its background work and went idle (`backgroundWork`). */
-  async function endTurn(job: string, id: string): Promise<void> {
-    const due = (): ActiveRun | undefined => {
-      const run = active.find((candidate) => candidate.job === job && candidate.run === id && candidate.state === "running");
-      return run?.agent == null || run.session === null || (run.agent.exitSentAt !== null && !run.agent.workedOn) ? undefined : run;
-    };
-    const going = due();
-    if (going === undefined) return;
+   *  it for its background work and went idle (`backgroundWork`). It is typed in the step that hears
+   *  of the turn's end, with nothing awaited before: the agent is at the prompt its turn ended at
+   *  only for now — once its background work ends, it works on by itself, and a command typed late
+   *  lands on a screen that moved on. */
+  function endTurn(job: string, id: string): void {
+    const run = active.find((candidate) => candidate.job === job && candidate.run === id && candidate.state === "running");
+    if (run?.agent == null || run.session === null || (run.agent.exitSentAt !== null && !run.agent.workedOn)) return;
     // The log as the agent's screen left it at the turn's end, before any goodbye to the command.
-    const bytes = going.log === null ? null : await logBytes(going.log);
-    const run = due();
-    if (run?.agent == null || run.session === null) return;
-    run.agent.exitLogBytes = bytes;
+    run.agent.exitLogBytes = run.log === null ? null : logBytes(run.log);
     run.agent.exitSentAt = now().getTime();
     run.agent.workedOn = false;
     run.agent.background = null;
@@ -1245,10 +1242,11 @@ export function createRuns(options: RunsOptions): Runs {
     options.turns.type(run.session, run.agent.exit);
   }
 
-  /** How long an output log is now (bytes); `null` when it cannot be read, said in the log. */
-  async function logBytes(file: string): Promise<number | null> {
+  /** How long an output log is now (bytes); `null` when it cannot be read, said in the log. Read at
+   *  once (`statSync`): `endTurn` types the exit command in the same step. */
+  function logBytes(file: string): number | null {
     try {
-      return (await stat(file)).size;
+      return statSync(file).size;
     } catch (err) {
       log(`cannot read the size of ${file} — ${errorText(err)}`);
       return null;
