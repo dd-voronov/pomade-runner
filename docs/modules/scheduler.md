@@ -12,7 +12,7 @@ quits. It loads the job files, supervises the services (through `src/keeper/`), 
 applies the missed-run, queue and load policies, runs scripts, agents and git operations as keeper
 sessions, writes history, posts notices and serves Runner's API. It works with Pomade open or
 closed; an agent run needs Pomade up and has the scheduler open it
-([`integrations`](index.md) `pomade-open.ts`).
+([`integrations`](index.md) `pomade-open.ts`), and the run that made it open Pomade gets its tab.
 
 The design — states, rules, numbers, data files — is in [ARCHITECTURE](../ARCHITECTURE.md): "Triggers", "Runs",
 "Project renamed", "Missed runs and load", "Services" (with "Service events"), "Settings",
@@ -60,6 +60,15 @@ keep true.
   opened since Pomade started are kept with the start (`integrations/pomade-start.ts`): a first open
   fires once per Pomade start, a restarted scheduler too, while project opened fires at every open;
   the supervisor starts a first-open service of an opened project as soon as it exists.
+  The two session events carry the session's project, a Workspace session's being
+  `WORKSPACE_PROJECT_ID` (`sessionFiring`): a hook with no project filter takes it, so does one that
+  names `WORKSPACE_PROJECT_ID` (which `jobs/check.ts` accepts as `hook.project` on these two events
+  only), no other project filter does, and its run gets no `POMADE_PROJECT`. A finished session also
+  carries who started it (`startedBy`: `runner` when the Agents app's `startedByRunner` is set — a
+  session an agent run started stays Runner's when resumed in a tab — else `manual`) and, for
+  Runner's, the job's name (`startedByJob`); `hooked()` fires an Agent session finished hook when its
+  `started-by` (default `[manual]`) holds that origin. A session status change has no origin and
+  always fires.
 - **Service lifetimes** — a service's `start` (`login`, `pomade-started`, `project-first-open`) is both
   when it starts and how long it lives. The scheduler tells the supervisor where Pomade stands
   (`PomadeState`: running · closed · unsure); the two Pomade-bound starts (`pomadeBound`) run only while
@@ -96,7 +105,10 @@ keep true.
   its `action` and never waits for the warm-up or the switch. The three results are worded once,
   `RESULT_WORDS` (`jobs/words.ts`): "is done", "fails", "finishes either way".
 - **Loop guard** (`loop-guard.ts`) — more than 10 firings of a job in 10 minutes by hooks or chains pauses
-  it until Resume; Run now never counts.
+  it until Resume; Run now never counts. Ahead of it, `hooked()` (`hooks.ts`) stops the loop an Agent
+  session finished hook with `runner` makes through agent jobs: when the finished session is Runner's
+  and its job (found by name in the snapshot) is an agent job that itself follows Runner's sessions,
+  no agent job is fired — itself or another that follows; scripts and git jobs fire as always.
 - **Runs** (`runs.ts`) — queued → running ⇄ waiting for you → done · failed · stopped by you; skipped and
   missed ones are records. A queued run waits for one of: its time, the switch, the warm-up, the job's
   previous run, Pomade (an agent run), a fresh keeper (an agent run), a slot — in that order
@@ -142,7 +154,12 @@ keep true.
     work. Not a wait for you: no Needs-you item, no notice;
   - *exit typed* (`exitSentAt`) — once the turn is done: the scanner reports idle only at the agent's
     empty prompt (Claude's composer with nothing typed in it, Codex's with only its placeholder), and
-    the command is typed on that alone, since its Enter confirms whatever the screen highlights. An
+    the command is typed on that alone, since its Enter confirms whatever the screen highlights.
+    `endTurn` types it in the step that hears of the turn's end, awaiting nothing first: an agent whose
+    background work has just ended works on by itself, and a command typed late lands on a screen that
+    moved on. The output log's size at that moment is kept (`exitLogBytes`; `null` when the log cannot
+    be read, said in the scheduler's log), marking where the agent's screen ends and its goodbye
+    starts. An
     agent that works on `WORKS_AGAIN_MS` (3 s) after the command (`workedOn`, `worksOn`) is not stopped
     after the exit wait: the run follows the turn afresh and types the command again once it is
     done; one that exits by itself meanwhile is done, as the command's. An agent that waits at a
@@ -157,11 +174,25 @@ keep true.
   exit wait, once the exit command was typed is **done**; an exit before it is **failed** ("the agent
   exited before its turn was done"); a done run whose agent never answered — the Agents app's
   `sessions.lastMessage` is `null` — is **failed**, `NO_ANSWER_REASON`; an answer that cannot be asked
-  leaves it done. A failed run's notice says the agent's error line — the last line above the input
-  box the exit command was typed into, frame and blank lines skipped (`agentErrorLine`) — not its
-  goodbye line. Stopped by you and the time limit read as for a script. An agent stopped at the
+  leaves it done. The last lines of a run failed so are the log's first `exitLogBytes` bytes' end
+  (`lastLinesEnd`, `lastLines(file, count, upTo)`, `readOutput`): the agent's screen as the turn ended,
+  which shows the error, not the agent's goodbye to the command (Claude's "Resume this session with:
+  claude --resume …" over what is left of its screen); every other run's are its log's end. A failed
+  run's notice says the agent's error line — the last line above the input box the exit command was
+  typed into, frame and blank lines skipped (`agentErrorLine`) — not its goodbye line. Stopped by you and the time limit read as for a script. An agent stopped at the
   `not-started` screen made no session of its own: the Agents app has none for the run's session id,
   and the card says so.
+- **Pomade opened for an agent run** — `openPomade()` (`runs.ts`) joins the agent runs queued for
+  Pomade (`waits.kind === "pomade"`) to one opening of `PomadeForRuns.open()` (`pomade-open.ts`),
+  which resolves a `PomadeOpening`: `{ up: true, launched }` — `launched` when the opening started
+  Pomade, not a Pomade already running — or `{ up: false, why }`. A launching opening makes the first
+  of the runs queued for it the run that opened Pomade: once it starts (`start`; at once when it
+  already runs, `tabFor` while it waits) `options.openRunTab` is called, and `scheduler.ts` opens an
+  attached tab on the run's session (`host.tabs.openAttached`, titled with the job's name, in the
+  job's project, `WORKSPACE_PROJECT_ID` for a job with none), which brings that project and the tab to
+  the front; success or failure is a log line. The runs queued behind it, and agent runs that start
+  with Pomade already up, open none. The decision is taken when the opening resolves, outside the lane, since a
+  pass of the queue may have started the run already.
 - **Records** — history (`history.ts`, JSON Lines per day, output log moved in at the run's end; the
   record's last lines keep the colours and bold of the program as SGR codes of Runner's palette,
   every other terminal code removed — `terminal-text.ts`; notices and the `history` command show
@@ -180,19 +211,19 @@ keep true.
 | File | Holds |
 |---|---|
 | `main.ts` | the entry: reads the app key and keeper socket from the environment, runs the scheduler on the workspace Pomade records |
-| `scheduler.ts` | the wiring: the control socket, the Pomade connection and its events, the tick, the loaded jobs and settings, notices and the badge, the broker API |
-| `runs.ts` | the run lifecycle: the look, wake, overlap, the switch and its held rows (`heldRows`, `heldRuns`), the staged start and the login decision, firing hooks and chains and writing a chain's action as a service event, starting and ending sessions, time limits, long-run warnings, agent launch, waiting for you, answering a question form, an agent that works on after its exit command |
+| `scheduler.ts` | the wiring: the control socket, the Pomade connection and its events (a session's event becomes a firing; the run's tab opens), the tick, the loaded jobs and settings, notices and the badge, the broker API |
+| `runs.ts` | the run lifecycle: the look, wake, overlap, the switch and its held rows (`heldRows`, `heldRuns`), the staged start and the login decision, firing hooks and chains and writing a chain's action as a service event, starting and ending sessions, time limits, long-run warnings, agent launch, opening Pomade for agent runs and the first run's tab (`openPomade`, `tabFor`), waiting for you, answering a question form, the exit command typed as the turn ends (`endTurn`, `exitLogBytes`), an agent that works on after it |
 | `login-session.ts` | the Mac's login session (`loginSessionOf`, `loginwindowOf`), `login.json` (`loginRecord`), and whether a start is a login (`decideStart`) |
 | `triggers.ts` | which of a schedule's occurrences fell since the previous look, every one counted (pure; `pomade-kit`'s engine) |
 | `missed.ts` | what a missed-run policy makes of missed occurrences, their count kept with the decision; adding two counts; Run at…'s time (Run all is in `runs.ts`: it is the person's choice, no policy's) |
 | `queue.ts` | which queued runs start now, what each other waits for (time, switch, warm-up, previous run, Pomade, a fresh keeper, slot) |
 | `switch.ts` | the switch's position, kept in `switch.json` |
-| `hooks.ts` | which jobs an event fires, the filters, the environment of a hook's runs (`projectFiring`, `sessionFiring`, `POMADE_STARTED`) |
+| `hooks.ts` | which jobs an event fires, the filters (project, agent, status, `started-by`), the loop guard for Runner's sessions, the environment of a hook's runs (`projectFiring`, `sessionFiring`, `hooked`, `POMADE_STARTED`) |
 | `chains.ts` | which jobs a finished run fires; the result a chain sees (none for a service event) |
 | `loop-guard.ts` | the firing count per job, the pause, Resume |
-| `agent-runs.ts` | an agent run's rules (pure): what its session runs, how its end reads — an unanswered turn and background work left included —, which session the lookup by folder and start time picks, the line of a failed run's screen that is its error (`agentErrorLine`), the time an agent has to start working (`NOT_STARTED_MS`; `POMADE_RUNNER_NOT_STARTED_MS` in tests), the question form's free-text rows Runner never answers (`FREE_TEXT_OPTIONS`), the keychain failure's reason |
+| `agent-runs.ts` | an agent run's rules (pure): what its session runs, how its end reads — an unanswered turn and background work left included —, which session the lookup by folder and start time picks, the line of a failed run's screen that is its error (`agentErrorLine`), where an unanswered run's last lines end (`lastLinesEnd`), the time an agent has to start working (`NOT_STARTED_MS`; `POMADE_RUNNER_NOT_STARTED_MS` in tests), the question form's free-text rows Runner never answers (`FREE_TEXT_OPTIONS`), the keychain failure's reason |
 | `git-runs.ts` | a git run's command line (the repos in the job file's order), its end read with `pomade-git`'s result, its lines per repo, the `jobs.forRepo` answer (`repoJobs`: a job targets a repo when an entry names it — by name, by absolute path, or by a path from the workspace root as recorded or resolved, `entryNames` in `src/jobs/repo-entry.ts`, `workspaces` made in `scheduler.ts`; a run's result is the repo's by its path, one with no path by the entry it names, else the run's own result); a pull's line says what it got — "pulled · 2 commits", "pulled · up to date" — from its step's `commits` (`gitRepoLine`) |
-| `history.ts` | history records and the output logs, a record's last lines kept with their colours and bold: appending, replacing a crash window's record in place (`put`), reading a page of records (`HistoryRecords`: a `HistoryPage` without its held rows, which `runs.ts` knows), the event that ended a service session (`sessionEnd`), retention, moving a log into the records folder |
+| `history.ts` | history records and the output logs, a record's last lines kept with their colours and bold, read up to a byte mark when given (`readOutput`, `lastLines`): appending, replacing a crash window's record in place (`put`), reading a page of records (`HistoryRecords`: a `HistoryPage` without its held rows, which `runs.ts` knows), the event that ended a service session (`sessionEnd`), retention, moving a log into the records folder |
 | `records-move.ts` | the one-time move of the records from the state folder into the workspace |
 | `renamed.ts` | `renamed.json`: old job id → new id after a project move; a job's history takes in every id it had |
 | `project-moves.ts` | following a project renamed or moved: job files' `folder:`, the jobs sub-folder, the jobs' state |
@@ -204,7 +235,7 @@ keep true.
 | `workspace-follow.ts` | waiting for a workspace, starting again on another |
 | `terminal-text.ts` | a run's output as lines of styled spans: the colours and bold kept in the app's palette, every other terminal code removed, a line rewritten with `\r` as it ended (`outputLines`); the plain lines (`plainLines`, `plainLine`), a line as SGR codes for the record (`styledText`), a line cut with "…" (`cutLine`) |
 | `run-events.ts` | the payloads of `run.started` and `run.finished`, agent fields included — the run's `terminal`, its keeper session |
-| `model.ts` | the shared model of runs (`AgentRun`: `worked`, `workedOn`, `waiting` with its `lines`, `background`, `answered`), history records and their `ServiceEvent`, Needs you, the switch, and their words (`runTriggerWords`, `hookCauseWords`, `waitsWords`, `runWords`, `serviceEventWords`, `pulledWords`, `missedRunsWords`, `heldRunsWords`, `heldRowWords`), `HeldRun` and `HistoryPage.held` |
+| `model.ts` | the shared model of runs (`AgentRun`: `worked`, `workedOn`, `exitSentAt`, `exitLogBytes`, `waiting` with its `lines`, `background`, `answered`), history records and their `ServiceEvent`, Needs you, the switch, and their words (`runTriggerWords`, `hookCauseWords`, `waitsWords`, `runWords`, `serviceEventWords`, `pulledWords`, `missedRunsWords`, `heldRunsWords`, `heldRowWords`), `HeldRun` and `HistoryPage.held` |
 | `clock.ts` | the `Clock`, the tick length, the test overrides `POMADE_RUNNER_TICK_MS`, `POMADE_RUNNER_CLOCK`, `POMADE_RUNNER_CLOCK_RATE` |
 | `log.ts` | one timestamped line per event on stdout (`<userData>/app-logs/pomade-runner/backend.log`) |
 | `control/protocol.ts` | the control protocol both sides import: methods, versions, shapes |
@@ -247,6 +278,13 @@ keep true.
 - A start is a login only at another login session than the one last acted on (or, with none to
   compare, when the scheduler started the keeper); the login session acted on is kept only after a
   login's hooks fired.
+- The exit command is typed in the step that hears of the turn's end, with nothing awaited before it;
+  `exitLogBytes` is the log's size at that step.
+- The last lines of a run failed for no answer end at `exitLogBytes`, never in the agent's goodbye;
+  every other run's last lines are its log's end.
+- An Agent session finished hook whose session is an agent job's that itself follows Runner's sessions
+  fires no agent job.
+- Only the run that made Runner launch Pomade gets a tab; an opening that found Pomade running opens none.
 - An agent's background-work question is declined, never answered with the exit: Runner never stops
   background work by its own exit command.
 
@@ -277,6 +315,8 @@ words (`[long]`, `[ask]`, `[no-answer]`, `[stuck]`, `[background…]`, …) are 
 - Two Macs running one workspace at once both fire (`P-008-multi-device-double-fire`).
 - Pomade's and the Agents app's events are heard only while the scheduler is connected; nothing catches
   up one that came while Pomade or the scheduler was not listening.
+- The run's tab is owed in memory (`tabFor`): a scheduler restarted between the launch and the run's
+  start finds Pomade running, so its new opening is no launch and opens no tab.
 - A restarted scheduler learns that an agent's turn is done only from the next window title the agent
   sets; a session id the provider does not pre-assign (Codex) is found by folder and start time.
 - With no workspace recorded the scheduler waits and writes nothing.

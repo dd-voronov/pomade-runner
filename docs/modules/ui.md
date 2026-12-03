@@ -97,7 +97,9 @@ output tab, job form, deleting a job, help) — this page is the code map and wh
   so the other icons stay where they are. The row and the result card share `useStopRun` and
   `useOpenRunTerminal` (`useRunActions.tsx`).
 - **An agent run's card** (`RunCard.tsx`). An ended run whose reason is `NO_ANSWER_REASON` shows the
-  reason and **Last lines** (`record.lastLines`) and does not ask the Agents app for a message; any
+  reason and **Last lines** (`record.lastLines`) and does not ask the Agents app for a message; those lines are the
+  agent's screen as its turn left it — the log up to where Runner typed the exit command
+  (`lastLinesEnd`, `AgentRun.exitLogBytes`), not the agent's goodbye to that command; any
   other ended agent run reads its last message, and a session the Agents app does not have
   (`useLastMessage` → `NO_SESSION`) says "The agent never started a session." and drops Open session.
   A running run waiting for background work shows its sentence (`run-background`) above its Latest
@@ -186,6 +188,20 @@ output tab, job form, deleting a job, help) — this page is the code map and wh
 - **The Folder field's menu** (`form/FolderField.tsx`): Choose… opens Workspace, Connected projects
   (an agent job's projects connected to its agent, in the order the Agents app gives them), Other
   projects (Projects when none is connected) and Other folder…. There are no chips under the field.
+- **An agent session hook's filters** (`SessionFilters` in `form/TriggerSection.tsx`), for Agent session
+  finished and Session status changed: **Status** (the latter only), **Only in project** (help
+  `hk.only-project`) — Any project, **Workspace**, then Pomade's projects — and **Only agent**. Workspace
+  is the pick for sessions with no project; it is written as Pomade's Workspace id
+  (`WORKSPACE_PROJECT_ID`, `pomade-kit/protocol`), the one pick that is not a project record, so
+  changing the event to one without these filters clears it. The validator accepts that id as
+  `hook.project` for these two events only (`checkProjects` in `src/jobs/check.ts`). Agent session
+  finished adds **Started by** (help `hk.started-by`): checkboxes **Manual** and **Runner**
+  (`STARTED_BY_LABELS`; `hookStartedBy` in `form/state.ts`), Manual alone to start, and the last pick
+  stays on and disabled ("Pick at least one"). The file's `started-by` list is written in the order
+  Manual, Runner; Manual alone is left out of the file, and a file without the field reads as Manual
+  alone. The words under the editor and in Jobs come from `hookWords` (`src/jobs/words.ts`): "after a
+  claude session finishes in Workspace (started by you or Runner)" — `startedByWords` adds nothing for
+  Manual alone, and the Workspace id reads "Workspace".
 - **A service the scheduler has not reported** shows no state in Jobs' Last result and no Start or
   Stop (`fallbackService` in `jobWords.ts` is `null` for an enabled one; a disabled file's "disabled"
   is its own word). A service waiting for a project's first open says which in the cell
@@ -229,9 +245,9 @@ output tab, job form, deleting a job, help) — this page is the code map and wh
 | `form/JobForm.tsx` | the form's page: head, Kind, Name and Description, kind sections, Policies, the Save bar, following the file |
 | `form/state.ts` | the form's state (pure): values, what the person set, the file as last read, the fields each kind writes (`FORM_KINDS`) |
 | `form/kinds.tsx` | each kind's card, sections, policy rows and Create button (`KIND_UI`); the Git section mounts `RepoPicker` |
-| `form/TriggerSection.tsx` | On a schedule / When something happens / Manually: the schedule editor, the Event list and its filters, Manually's one line, a service's chain line |
+| `form/TriggerSection.tsx` | On a schedule / When something happens / Manually: the schedule editor, the Event list and its filters (an agent session hook's Only in project with Workspace, Only agent and Started by), Manually's one line, a service's chain line |
 | `form/schedule.ts` | the schedule editor's values and their canonical lines (pure) |
-| `form/triggerWords.ts` | the Event list (`EVENT_CHOICES`), the pickers (jobs, projects, statuses, agents) and the trigger in words under the editor (pure) |
+| `form/triggerWords.ts` | the Event list (`EVENT_CHOICES`), the pickers (jobs, projects, statuses, agents), the Started by labels and the trigger in words under the editor (pure) |
 | `form/policies.ts` | the policies' words in the one-sentence summary (pure) |
 | `form/RepoPicker.tsx`, `form/repoList.ts` | the Git form's Repositories field: the grouped checkbox list with Select all, Clear and the filter, the run-order line; the grouping, filtering and ordering (pure) |
 | `form/FolderField.tsx`, `form/FormSection.tsx` | the Folder field and its Choose… menu (connected projects grouped); a form section |
@@ -270,7 +286,7 @@ the built page in pomade-kit's fake host (`e2e/harness/`) and in a plain browser
 columns' grips, drag, keys, sideways scroll, kept and unreadable widths and the narrow Services tab,
 the going run's time agreeing across the three places, the held rows and the switch's link, the Jobs
 row's icons, the service events (rows, the chip, cards), Open in Git with and without `git.reveal`, the
-done pull's words and the repository picker (grouping, Select all, Clear, the filter, the order line, two repos of one name, paths in a file, a shared name); `RUNNER_SHOTS=<dir>` saves a screenshot of every state. `pomade.spec.ts`, `pomade-git.spec.ts`,
+done pull's words, an agent session hook's Workspace pick and Started by chips (their helps, the file written and read back, the words in Jobs) and the repository picker (grouping, Select all, Clear, the filter, the order line, two repos of one name, paths in a file, a shared name); `RUNNER_SHOTS=<dir>` saves a screenshot of every state. `pomade.spec.ts`, `pomade-git.spec.ts`,
 `pomade-hooks.spec.ts` and `pomade-agents.spec.ts` drive it inside a real Pomade (`pomade.spec.ts` runs
 a row's Open terminal and Stop run against a real run).
 
@@ -285,4 +301,4 @@ a row's Open terminal and Stop run against a real run).
 - A service event has no output of its own; its terminal is the service's, open only while that
   session lives.
 
-Tickets: T-035, T-045, T-047, T-048, T-049, T-050, T-051, T-052, T-053, T-056, T-058, T-059.
+Tickets: T-035, T-037, T-045, T-047, T-048, T-049, T-050, T-051, T-052, T-053, T-056, T-058, T-059, T-064, T-065.

@@ -22,7 +22,8 @@ result card. This guide describes how to use it. How it is built is in
   a job in the form, Enabled, Open file, Delete, and the policies every job carries.
 - **[Schedules](schedules.md)** — the five shapes (Once, Every…, Daily, Weekly, Monthly), the weekdays
   filter, typing a time in words, and the schedule in words with its next three runs.
-- **[Hooks and chains](hooks-and-chains.md)** — every event a job can start on and its filters, chains
+- **[Hooks and chains](hooks-and-chains.md)** — every event a job can start on and its filters (an
+  agent session's Workspace project and Started by included), chains
   that start a job when another finishes, the environment a run gets, and the loop guard with Resume.
 - **[Services](services.md)** — commands Runner keeps running: when they start, when they count as up,
   crashes and restarts, Start, Stop and Restart, services that wait for a project to open or for Pomade,
@@ -30,7 +31,7 @@ and what happens to them when Pomade quits.
 - **[Agent jobs](agent-jobs.md)** — running an agent with a prompt unattended: agent, folder (and its
   picker of connected projects), mode, Full autonomy, the prompt, how a run ends (a turn without an
   answer, an agent's background work), the keeper's keychain check, a run that waits for you (a prompt,
-  Claude's consent to Full autonomy, an agent that has not started), Open session, Pomade opened for a run, and what needs the Agents app.
+  Claude's consent to Full autonomy, an agent that has not started), Open session, Pomade opened for a run (with that run's tab in front), and what needs the Agents app.
 - **[Git jobs](git-jobs.md)** — commit and push, pull, push or fetch on one or more repos, with
   Pomade's safety rails, and how Pomade's Git panel shows them.
 - **[Results](results.md)** — History and its filters, the result card for every kind of run (a turn

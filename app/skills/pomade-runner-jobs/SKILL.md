@@ -97,9 +97,11 @@ operation kept ready to run by hand.
   | `session-finished` | an agent session ends: the user's (default) and, with `started-by`, an agent job's | `project`, `agent` (a roster id), `started-by` (a list of `manual` · `runner`; default `[manual]`) |
   | `session-status` | the user changes a session's status to `status` in the Agents app (Runner's sessions too) | `status` (required: `active` · `on-hold` · `done` · `done-skip`), `project`, `agent` |
 
-  A `session-finished` hook with `started-by: [runner]` or `[manual, runner]` also fires for the
-  sessions of agent jobs. So that no agent job fires itself, the end of an agent job's run that
-  itself follows Runner's sessions fires no other agent job; scripts and git jobs still fire.
+  On the two session hooks `project` may be `__workspace__`: the hook then fires only for sessions
+  with no project (the Workspace). A `session-finished` hook with `started-by: [runner]` or
+  `[manual, runner]` also fires for the sessions of agent jobs. So that no agent job fires itself,
+  the end of the run of an agent job that itself follows Runner's sessions fires no agent job —
+  itself or another; scripts and git jobs still fire.
 - **`after`** — a chain: `{ job: <id>, result: done | failed | any }` (default `done`). `<id>` is
   the other job's path inside the jobs folder without `.md`: `backup`, `blog/pull`.
   `failed` is any failure — an exit code, a signal, a time limit; a run the user stopped fires no

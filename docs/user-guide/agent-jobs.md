@@ -1,7 +1,7 @@
 ---
 doc: docs/user-guide/agent-jobs.md
 audience: users
-holds: agent jobs — the Agent section of the job form, modes and Full autonomy, how a run starts and finishes (an agent's background work, a turn without an answer), a run that waits for you (a prompt, a question, Claude's consent to Full autonomy, a screen Runner does not know, an agent that has not started), the keeper's keychain, Open session, Pomade opened for a run, what needs the Agents app
+holds: agent jobs — the Agent section of the job form, modes and Full autonomy, how a run starts and finishes (an agent's background work, a turn without an answer), a run that waits for you (a prompt, a question, Claude's consent to Full autonomy, a screen Runner does not know, an agent that has not started), the keeper's keychain, Open session, Pomade opened for a run (the run's tab opens in front), what needs the Agents app
 kind: reference
 ---
 
@@ -50,7 +50,8 @@ for scripts ([Jobs and the job form](jobs.md), [Missed runs and load](missed-run
 1. The run joins the queue like any run, then starts the agent in the job's folder, in your login-shell
    environment (your PATH and the aliases of your shell's rc files), with the job's mode and prompt.
 2. The agent runs interactively, so approvals and Open session work.
-3. When the agent has answered and is idle at its empty prompt, Runner types the agent's exit command.
+3. When the agent has answered and is idle at its empty prompt, Runner types the agent's exit command
+   at once, as it hears the turn is over.
    The run is **done** when the agent exits; an agent still there 15 seconds later is stopped and the
    run is **done** all the same. Runner types the command only at the agent's empty prompt, because
    its Enter would confirm whatever else the screen highlights: over a question, a dialog or a prompt
@@ -59,10 +60,12 @@ for scripts ([Jobs and the job form](jobs.md), [Missed runs and load](missed-run
    was done"), or crashes. Stop, the time limit and a lost session read as for a script.
 5. A run whose turn ended without an answer — an API error such as "Not logged in" ends a turn as any
    turn — is **failed**, "the agent's turn ended without an answer", although the agent exited as it
-   should. Its card shows the reason and **Last lines**, the agent's screen with the error, in place
-   of the last message. When the Agents app cannot be asked, the run stays **done**. The failed run's
+   should. Its card shows the reason and **Last lines**, in place of the last message: the agent's
+   screen as its turn ended, with the error, as it was when Runner typed the exit command — not the
+   agent's goodbye to it (Claude's "Resume this session with: …"). When the Agents app cannot be asked, the run stays **done**. The failed run's
    notice says that error ("the agent's turn ended without an answer · ⎿ API Error: Not logged in ·
-   Please run /login"), not the agent's goodbye line after the exit command.
+   Please run /login"), not the agent's goodbye line. Any other run's Last lines are the end of its
+   output, the goodbye included.
 
 ### Background work
 
@@ -166,6 +169,11 @@ to 60 seconds for Pomade to be ready and the Agents app to answer. Every agent r
 for the same opening, then they start in the order they queued. Scripts, git jobs and services never
 wait for it. Runner leaves the Pomade it opened running.
 
+The run that made Runner open Pomade — the first one queued for the opening — gets its tab once it
+starts: an agent tab on the run, titled with the job's name, opened in the job's project (the
+Workspace for a job with none), which comes to the front with the tab in front. The runs queued behind
+it open no tab, nor does an agent run that starts while Pomade is already up.
+
 If Pomade cannot be opened, every run waiting for it fails without starting, with the reason, and its
 notice waits in Pomade's queue for your next launch: "cannot start — Pomade could not be opened: this
 Pomade recorded no way to launch it (no host.json)", "…: Pomade did not become ready in time", or
@@ -190,7 +198,8 @@ worth-until: 12:00
 Summarize today's plan and what ran overnight. Keep it to ten lines.
 ```
 
-The body is the prompt. The `session-finished` hook never fires for a session Runner started, so an
-agent job on that hook cannot start itself.
+The body is the prompt. A `session-finished` hook fires for a session an agent job started only when its
+`started-by` names `runner`; an agent job on such a hook is not fired by the end of a session of an agent
+job that itself follows Runner's sessions, so it cannot start itself ([Hooks and chains](hooks-and-chains.md#the-loop-guard)).
 
-Tickets: T-015, T-016, T-017, T-037, T-038, T-040, T-043, T-044, T-045.
+Tickets: T-015, T-016, T-017, T-037, T-038, T-040, T-043, T-044, T-045, T-063, T-064, T-066.

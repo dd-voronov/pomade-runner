@@ -108,7 +108,7 @@ After it:
   the update ships one.
 - `pomade-runner --version` prints the version and whether the scheduler is running;
   `pomade-runner check` checks the job files and the settings; `pomade-runner list` prints every
-  job with its trigger, next run and last result; `pomade-runner run <job>` runs a script or git job now (or
+  job with its trigger, next run and last result; `pomade-runner run <job>` runs a script, agent or git job now (or
   starts a service), `pomade-runner history [job]` prints the latest runs, `pomade-runner runs`
   the runs going — queued ones with what they wait for — the switch and what needs you,
   `pomade-runner pause [low|all]` and `pomade-runner resume` set the switch, `pomade-runner

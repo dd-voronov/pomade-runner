@@ -64,7 +64,7 @@ reads "N jobs", plus "· N invalid" when a file has errors. Columns:
 
 - **Job · trigger** — the kind icon, the name (with the job's description, when it has one, as its
   tooltip, line breaks kept) over the trigger in words ("weekdays at 7:00", "at Mac
-  login", "after Pull is done", "after Pull fails", "after Pull finishes either way", "manual"; a service: "always on · starts on Mac startup", "while Pomade
+  login", "after Pull is done", "after Pull fails", "after Pull finishes either way", "after a claude session finishes in Workspace (started by you or Runner)", "manual"; a service: "always on · starts on Mac startup", "while Pomade
   is running", "from first open of blog while Pomade is running", with its chain after it: "· restarts
   after Pull is done"). An agent job in Full autonomy carries an amber `Full autonomy` tag. A
   git job's tooltip adds its operation and repos; a repo the workspace lacks, and a name several
@@ -117,7 +117,10 @@ head has a back arrow to Jobs, "Jobs / <name>", **Enabled** and — editing — 
    grouped list of the workspace's repos with **Select all**, **Clear** and, from 10 repos, a filter; a run
    goes through the picked repos one at a time, top to bottom in that list ([Git jobs](git-jobs.md)). Where
    a job runs after another job, the result is chosen as **Is done**, **Fails** or **Finishes either way**
-   ([Hooks and chains](hooks-and-chains.md)).
+   ([Hooks and chains](hooks-and-chains.md)). An agent session hook also filters by **Only in
+   project** (`Any project`, `Workspace` for sessions with no project, or a project), **Only agent**
+   and — Agent session finished — **Started by**: the **Manual** and **Runner** chips, at least one
+   picked ([Hooks and chains](hooks-and-chains.md)).
 3. **Policies** — a one-sentence summary, the non-defaults in bold, until you press **Change**.
 
 **Folder** is typed or chosen with **Choose…**: a menu of **Workspace** (the workspace root), the
@@ -163,4 +166,4 @@ Each job that runs once per trigger carries these; each has an (i) help.
 A service's policies are Low priority and Notify me; a missed-run policy, overlap and a time limit
 apply to jobs that run once per trigger. A policy at its default is left out of the file.
 
-Tickets: T-007, T-009, T-041, T-043, T-044, T-048, T-049, T-051.
+Tickets: T-007, T-009, T-041, T-043, T-044, T-048, T-049, T-051, T-064, T-065.

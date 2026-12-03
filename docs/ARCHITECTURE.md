@@ -333,8 +333,8 @@ Notes for humans and agents.
   sessions with no project.
   `started-by` is a list of who started the sessions the `session-finished` hook fires for,
   `manual` (a session the person started) and `runner` (a session an agent job started, a resumed
-  one included); left out it is `[manual]`, and it names at least one. It is read in that order, each
-  once.
+  one included); left out it is `[manual]`, and it names at least one. A single word is a list of
+  one; the list is read in that order, each once.
 - A chain names an existing job, never itself and never a service (a service never finishes).
 
 **Repos of a git job** (`src/jobs/repo-entry.ts`). An entry of `git.repos` is what `pomade-git`
@@ -1001,8 +1001,8 @@ hooks, chains, History, notices and Needs you.
   that was running already — the run that made Runner open it, the first queued for it, has its
   attached tab opened once it starts: the scheduler's `tabs.openAttached` over the socket, titled
   with the job's name, in its job's project (the Workspace project for a workspace job), which comes
-  to the front with the tab in front in it. The runs queued behind the same opening, and agent runs
-  while Pomade is up, open no tab. A scheduler restarted while a run waits finds it queued in
+  to the front with the tab in front in it; a failure to open it is logged only. The runs queued
+  behind the same opening, and agent runs while Pomade is up, open no tab. A scheduler restarted while a run waits finds it queued in
   `runs.json` and opens Pomade again.
 - **The keeper's reach to the keychain.** Before the launch the run's keeper passes the keychain
   check ("Sessions", **Keychain check**); script, git and service runs are not checked. A keeper
@@ -1842,17 +1842,20 @@ policies show as one sentence, non-defaults in bold, until **Change**.
   Agents app's statuses by its names, Done for a new hook), then **Only in project** (Any project
   first, then **Workspace** — the sessions with no project, written as the Workspace project id —
   then Pomade's projects by name, with its (i)) and **Only agent** (Any agent first, then the roster's ids; one the roster lacks stays,
-  with a red line under it); without the Agents app the box says so. A chain picks, in a box under
+  with a red line under it); the Agent session finished hook adds **Started by**, two checks —
+  **Manual** and **Runner**, the last one picked cannot be cleared ("Pick at least one"), with its
+  (i) — and Manual alone, the default, is not written (`started-by`); without the Agents app the box says so. A chain picks, in a box under
   it, the **Job** (every valid job but services and the job itself, by name; one the file names
   that is not among them stays, by its id) and **When it**: Is done · Fails · Finishes either way (the one result wording, `RESULT_WORDS` in `jobs/words.ts`, which the service's sentence, the line under the editor, Jobs and History also use; one help text explains the three and the ends that start nothing). Under them,
   the trigger in words: "Runs at Mac login · Once per login, after the 2-minute warm-up" (the
   warm-up as the settings say it); "Runs when Pomade starts", "Runs on first open of blog", "Runs whenever blog is opened",
-  "Runs when a project is created", "Runs after a claude session finishes in Pomade", "Runs when a
+  "Runs when a project is created", "Runs after a claude session finishes in Pomade" (a hook that takes Runner's sessions says it:
+  "after a claude session finishes (started by you or Runner)", `startedByWords` in `jobs/words.ts`), "Runs when a
   session is marked Done" · "Fires only while Pomade is running, so there are no missed runs."; or
   "Runs after Pull is done · A chain. History will show “chain: after Pull”". The file gets
   `hook: { event: login }`, `hook: { event: project-first-open, project: <id> }` (no `project` for
-  any), `hook: { event: session-status, status: done, project: <id>, agent: <id> }` (a filter left
-  at Any is not written) or `after: { job, result }`, as a hand-written one has them; the filters the form does not
+  any), `hook: { event: session-status, status: done, project: <id>, agent: <id> }` or
+  `hook: { event: session-finished, started-by: [manual, runner] }` (a filter left at Any is not written) or `after: { job, result }`, as a hand-written one has them; the filters the form does not
   edit are not the form's, so an edit that keeps the hook writes no hook. A chain's errors show under its picker in the
   checker's words — a chain that leads back to itself names the loop's jobs ("the chain loops
   back: a → b → a"), with the (i) on why — and keep Save from writing. A hook on an event the form

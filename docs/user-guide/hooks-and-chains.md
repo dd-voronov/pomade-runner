@@ -1,7 +1,7 @@
 ---
 doc: docs/user-guide/hooks-and-chains.md
 audience: users
-holds: every hook event and its filters, chains, the environment a run gets, the loop guard and Resume
+holds: every hook event and its filters (Started by and the Workspace included), chains, the environment a run gets, the loop guard and Resume
 kind: reference
 ---
 
@@ -21,13 +21,17 @@ choose `When something happens`, then pick from the **Event** list.
 | `First open of a project since Pomade started` | the first time you open the project after Pomade starts; later opens do not. A job made after that open waits for the next Pomade start | **Project**: `Any project`, or one of Pomade's projects |
 | `Project opened (every time)` | every time the project becomes the one in front in Pomade, its first open since Pomade started included | **Project**: `Any project`, or one of Pomade's projects |
 | `Project created` | when you create a project in Pomade | none |
-| `Agent session finished` | when an agent session you ran ends. A session Runner started never fires it | **Only in project**, **Only agent** |
+| `Agent session finished` | when an agent session ends: one you started (**Manual**, the default) and, if you pick **Runner**, one an agent job's run started — a session you resumed in a tab included | **Only in project**, **Only agent**, **Started by** — `Manual` · `Runner` |
 | `Session status changed to…` | when you change a session's status in the Agents app | **Status** — `Active` · `On hold` · `Done` · `Done–skip/Failed` — **Only in project**, **Only agent** |
 | `Another job finished` | a chain: when another job finishes with the result you pick | **Job**, **When it** |
 
+**Only in project** on the two agent session hooks lists `Any project`, `Workspace` — the sessions with
+no project — and Pomade's projects. **Started by** is two chips, **Manual** and **Runner**; at least one
+stays picked.
+
 Under the picker the form says what the trigger comes to, e.g. "Runs at Mac login · Once per login,
 after the 2-minute warm-up.", "Runs when Pomade starts", "Runs on first open of blog", "Runs whenever
-blog is opened", "Runs when a project is created", "Runs after Pull is done · A chain. History will show “chain: after Pull”".
+blog is opened", "Runs when a project is created", "Runs after an agent session finishes (started by you or Runner)", "Runs after Pull is done · A chain. History will show “chain: after Pull”".
 
 - Pomade's and the Agents app's events fire only while Pomade runs. One that happens while Pomade or
   Runner is not listening is not caught up. The form says so: "Fires only while Pomade is running, so
@@ -39,7 +43,8 @@ blog is opened", "Runs when a project is created", "Runs after Pull is done · A
   the login hooks once, after the services are up and the warm-up has passed.
 - `Pomade started` fires once for each Pomade start; a restart of Pomade fires it again, a restart of
   the scheduler does not.
-- A session in the Workspace bucket has no project, so only a hook without a project filter takes it.
+- A session in the Workspace bucket has no project: a hook with `Any project` takes it, and so does one
+  limited to `Workspace`; a hook limited to a project does not. Its run gets no `POMADE_PROJECT`.
 - A hook run has no missed-run policy: while the switch holds it, it waits and runs late.
 
 History shows a hook run as "hook: Mac login", "hook: Pomade started", "hook: first open of blog",
@@ -91,9 +96,12 @@ later one by a hook or chain is dropped. The job shows `Paused` under Next run, 
 lifts the pause with a fresh count; so does `pomade-runner resume-job <job>`. **Run now** still runs a
 paused job and never counts. A pause survives a restart of Runner.
 
-A hook on `Agent session finished` never fires for a session Runner started, so an agent job on that
-hook cannot start itself. A `Session status changed to…` hook does fire for Runner's own sessions: a
-status change is yours.
+An `Agent session finished` hook with **Runner** picked would loop through an agent job: the end of the
+job's own session fires it again. So the end of a session of an agent job that itself follows Runner's
+sessions fires no agent job — not itself and not another that follows. Scripts and git jobs fire as
+usual, since they start no session. A session you resumed in a tab is still the agent job's, so its
+end follows the same rule. The 10-in-10-minutes pause above stays behind it. A `Session status changed
+to…` hook fires for Runner's own sessions too: a status change is yours.
 
 ## In the job file
 
@@ -101,13 +109,16 @@ status change is yours.
 hook: { event: login }
 hook: { event: project-first-open, project: <project id> }     # no project = any
 hook: { event: project-opened, project: <project id> }         # every open; no project = any
-hook: { event: session-finished, project: <id>, agent: claude }
+hook: { event: session-finished, project: <id>, agent: claude, started-by: [manual, runner] }
+hook: { event: session-finished, project: __workspace__ }      # sessions with no project
 hook: { event: session-status, status: done }                  # active · on-hold · done · done-skip
 after: { job: photo-backup, result: failed }                   # done · failed · any
 after: { job: blog/pull, result: done, action: restart }   # on a service
 ```
 
-Events are `login`, `pomade-started`, `project-first-open`, `project-opened`, `project-created`,
+`started-by` is `manual`, `runner` or both, one at least; left out it is `[manual]`, and the form leaves
+it out for Manual alone. `__workspace__` is the Workspace's id, valid as `project` on the two agent
+session hooks only. Events are `login`, `pomade-started`, `project-first-open`, `project-opened`, `project-created`,
 `session-finished` and `session-status`. The form writes the filters it offers and leaves the others as the file has them.
 
-Tickets: T-010, T-013, T-014, T-046, T-047, T-048.
+Tickets: T-010, T-013, T-014, T-046, T-047, T-048, T-064, T-065.

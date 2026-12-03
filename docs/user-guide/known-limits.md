@@ -14,7 +14,7 @@ kind: reference
   not need Pomade.
 - **One Mac per workspace.** Two Macs running the same workspace at once both fire the jobs.
 - **Agent jobs need Pomade and the Agents app.** Runner opens a closed Pomade for a run and leaves it
-  running; with no Agents app the run fails. Runner restarted mid-run learns an agent's turn is done only
+  running, with the tab of the run that made it open — no other run's tab; with no Agents app the run fails. Runner restarted mid-run learns an agent's turn is done only
   from the agent's next turn.
 - **Background work is read from the agent's footer.** The reading that keeps a run waiting for its
   agent's background work counts background shells only. A background sub-agent is not counted: its
