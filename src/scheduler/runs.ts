@@ -311,6 +311,9 @@ export interface RunsOptions {
   agents(): AgentsApi | null;
   /** Pomade for agent runs: whether it is up for them, and opening it when it is not. */
   pomade: PomadeForRuns;
+  /** Open a started agent run's tab in Pomade, in its job's project, in front — for the run that
+   *  made Runner launch Pomade. */
+  openRunTab(run: ActiveRun): void;
   /** Following agent runs' turns in their sessions. */
   turns: AgentTurns;
   /** The user's login shell: an agent run's line runs in it, interactive. */
@@ -470,6 +473,8 @@ export function createRuns(options: RunsOptions): Runs {
   const promptLines = new Map<string, string[]>();
   /** Whether Runner is opening Pomade for the agent runs that wait for it. */
   let opening = false;
+  /** The run that made Runner launch Pomade, while it has not started: its tab opens once it does. */
+  let tabFor: ActiveRun | null = null;
   /** Set by `close()`: an opening that ends later changes nothing. */
   let closed = false;
   /** The pid of the keeper that failed the keychain check while runs were going: agent runs wait
@@ -817,6 +822,10 @@ export function createRuns(options: RunsOptions): Runs {
       log(`run ${run.job} ${run.run}: started (${run.trigger})`);
       options.onChange();
       options.onStarted(run);
+      if (tabFor === run) {
+        tabFor = null;
+        options.openRunTab(run);
+      }
     } catch (err) {
       const reason = `cannot start — ${errorText(err)}`;
       log(`run ${run.job} ${run.run}: ${reason}`);
@@ -916,26 +925,35 @@ export function createRuns(options: RunsOptions): Runs {
   }
 
   /** Open Pomade for the agent runs that wait for it, unless that is under way. Once it is up, they
-   *  start as the queue lets them; when it cannot be, the runs waiting for it then fail with why. */
+   *  start as the queue lets them; when it cannot be, the runs waiting for it then fail with why.
+   *  When this opening launched Pomade, the first of them — the run that made Runner open it — has
+   *  its tab opened in front once it starts; the runs queued behind it open none. */
   function openPomade(): void {
     if (opening) return;
     opening = true;
-    void options.pomade.open().then((why) =>
-      inLane(async () => {
+    const first = active.find((run) => run.state === "queued" && run.waits?.kind === "pomade") ?? null;
+    void options.pomade.open().then((opened) => {
+      // Decided at once, not in the lane: a pass of the queue may start the run before the lane
+      // gets here, or be starting it now.
+      if (!closed && opened.up && opened.launched && first !== null && first.kind === "agent") {
+        if (first.state === "running" && first.log !== null) options.openRunTab(first);
+        else if (first.state === "queued" || first.state === "running") tabFor = first;
+      }
+      return inLane(async () => {
         opening = false;
         if (closed) return;
-        if (why === null) {
+        if (opened.up) {
           log("Pomade: up for agent runs");
           if (sessions.followed() && options.jobs().workspace !== null) await advance();
           return;
         }
-        const reason = `cannot start — ${why}`;
+        const reason = `cannot start — ${opened.why}`;
         for (const run of active.filter((candidate) => candidate.state === "queued" && candidate.waits?.kind === "pomade")) {
           log(`run ${run.job} ${run.run}: ${reason}`);
           await record(notStarted(run, "failed", reason));
         }
-      }),
-    );
+      });
+    });
   }
 
   /** A missed run of a `wait-for-me` job waits for the person: one per job, at its latest missed

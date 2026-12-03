@@ -64,7 +64,7 @@ describe("Pomade opened for agent runs", () => {
     onPoll = [() => (connected = true), () => (ready = true)];
     const opening = opener.open();
     expect(opener.up()).toBe(false);
-    expect(await opening).toBeNull();
+    expect(await opening).toEqual({ up: true, launched: true });
     expect([launches, closed, reconnects]).toEqual([1, 1, 1]);
     expect(lines).toEqual(["Pomade: opening it for an agent run", "Pomade: opened (pid 4242); waiting until it is ready"]);
     expect(opener.up()).toBe(true);
@@ -73,39 +73,46 @@ describe("Pomade opened for agent runs", () => {
   it("runs that open it meanwhile share the one launch", async () => {
     onPoll = [() => ((connected = true), (ready = true))];
     const [first, second] = await Promise.all([opener.open(), opener.open()]);
-    expect([first, second, launches]).toEqual([null, null, 1]);
+    expect([first, second, launches]).toEqual([{ up: true, launched: true }, { up: true, launched: true }, 1]);
+  });
+
+  it("a Pomade that was running when Runner launched it is up, not launched by this opening", async () => {
+    launch = () => answered(false);
+    onPoll = [() => ((connected = true), (ready = true))];
+    expect(await opener.open()).toEqual({ up: true, launched: false });
+    expect(lines).toEqual(["Pomade: opening it for an agent run", "Pomade: it was running; waiting until it is ready"]);
   });
 
   it("does not launch Pomade when Runner is connected to it; waits for its ready", async () => {
     connected = true;
     onPoll = [() => (ready = true)];
-    expect(await opener.open()).toBeNull();
+    expect(await opener.open()).toEqual({ up: true, launched: false });
     expect([launches, reconnects]).toEqual([0, 0]);
   });
 
   it("a launch that fails or is refused says why", async () => {
     launch = () => Promise.resolve({ status: "failed", reason: "this Pomade recorded no way to launch it (no host.json)" });
-    expect(await opener.open()).toBe("Pomade could not be opened: this Pomade recorded no way to launch it (no host.json)");
+    expect(await opener.open()).toEqual({ up: false, why: "Pomade could not be opened: this Pomade recorded no way to launch it (no host.json)" });
     launch = () => Promise.resolve({ status: "failed", reason: "Pomade did not become ready in time" });
-    expect(await opener.open()).toBe("Pomade could not be opened: Pomade did not become ready in time");
+    expect(await opener.open()).toEqual({ up: false, why: "Pomade could not be opened: Pomade did not become ready in time" });
     launch = () => Promise.resolve({ status: "rejected", reason: "unauthorized", hostApi: 1 });
-    expect(await opener.open()).toBe("Pomade refused Runner (unauthorized)");
+    expect(await opener.open()).toEqual({ up: false, why: "Pomade refused Runner (unauthorized)" });
     launch = () => Promise.reject(new Error("spawn EACCES"));
-    expect(await opener.open()).toBe("Pomade could not be opened: spawn EACCES");
+    expect(await opener.open()).toEqual({ up: false, why: "Pomade could not be opened: spawn EACCES" });
     expect(launches).toBe(4);
     expect(opener.up()).toBe(false);
   });
 
   it("a Pomade that never gets ready fails at the bound, saying what it waited for", async () => {
-    expect(await opener.open()).toBe("Pomade opened, but after 10 s Runner cannot connect to it");
+    expect(await opener.open()).toEqual({ up: false, why: "Pomade opened, but after 10 s Runner cannot connect to it" });
     expect(time).toBe(10_000);
     connected = true;
-    expect(await opener.open()).toBe("Pomade is running, but after 10 s it has not finished starting");
+    expect(await opener.open()).toEqual({ up: false, why: "Pomade is running, but after 10 s it has not finished starting" });
     ready = true;
     agents.fail = new AgentsError("absent", "the Agents app (pomade-agents) is not running");
-    expect(await opener.open()).toBe("Pomade is running, but after 10 s the Agents app (pomade-agents) is not running");
+    expect(await opener.open()).toEqual({ up: false, why: "Pomade is running, but after 10 s the Agents app (pomade-agents) is not running" });
     // An Agents app that comes up within the bound is enough.
     onPoll = [() => (agents.fail = null)];
-    expect(await opener.open()).toBeNull();
+    expect(await opener.open()).toEqual({ up: true, launched: false });
   });
 });

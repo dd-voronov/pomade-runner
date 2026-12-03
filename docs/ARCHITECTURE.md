@@ -985,8 +985,13 @@ hooks, chains, History, notices and Needs you.
   in time", "cannot start — Pomade opened, but after 60 s the Agents app (pomade-agents) is not
   running" — and each failure's notice goes where every notice goes: into Pomade's closed-Pomade
   queue while it is not connected, shown at its next start. The next agent run due opens Pomade
-  again. Runner leaves the Pomade it opened running. A scheduler restarted while a run waits finds
-  it queued in `runs.json` and opens Pomade again.
+  again. Runner leaves the Pomade it opened running. When the opening launched Pomade — not one
+  that was running already — the run that made Runner open it, the first queued for it, has its
+  attached tab opened once it starts: the scheduler's `tabs.openAttached` over the socket, titled
+  with the job's name, in its job's project (the Workspace project for a workspace job), which comes
+  to the front with the tab in front in it. The runs queued behind the same opening, and agent runs
+  while Pomade is up, open no tab. A scheduler restarted while a run waits finds it queued in
+  `runs.json` and opens Pomade again.
 - **The keeper's reach to the keychain.** Before the launch the run's keeper passes the keychain
   check ("Sessions", **Keychain check**); script, git and service runs are not checked. A keeper
   that fails it with no run going is replaced ("Sessions", **Keeper replacement**) and checked

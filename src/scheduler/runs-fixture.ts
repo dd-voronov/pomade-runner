@@ -6,7 +6,7 @@ import type { ExitReason, RosterAgent } from "pomade-kit/protocol";
 import type { AgentKind } from "pomade-kit/scanners";
 
 import { agentMode, type AgentsApi, type AgentsError, type FoundSession, type LastMessage, type LaunchSpec, type LaunchSpecParams } from "../integrations/agents";
-import type { PomadeForRuns } from "../integrations/pomade-open";
+import type { PomadeForRuns, PomadeOpening } from "../integrations/pomade-open";
 import type { AgentTurns, PersonPrompt, TurnHandlers } from "../keeper/agent-turns";
 import { sessionIdOf, type SessionOwner } from "../keeper/ids";
 import type { KeeperLink, RunnerSession } from "../keeper/model";
@@ -302,22 +302,32 @@ export class FakeAgents implements AgentsApi {
 export class FakePomade implements PomadeForRuns {
   isUp = true;
   opened = 0;
-  private pending: ((why: string | null) => void) | null = null;
+  private pending: ((opening: PomadeOpening) => void) | null = null;
 
   up = (): boolean => this.isUp && this.pending === null;
 
-  open(): Promise<string | null> {
+  open(): Promise<PomadeOpening> {
     this.opened++;
     return new Promise((resolve) => {
       this.pending = resolve;
     });
   }
 
-  /** End the opening under way: up (`null`), or why not. */
-  settle(why: string | null): void {
+  /** End the opening under way: up (`null`) — launched by it unless `launched` is `false` — or why
+   *  not. */
+  settle(why: string | null, launched = true): void {
     const resolve = this.pending;
     this.pending = null;
     if (why === null) this.isUp = true;
-    resolve?.(why);
+    resolve?.(why === null ? { up: true, launched } : { up: false, why });
+  }
+
+  /** Pomade comes up for the opening it launched, but the opening's end is told only when the test
+   *  calls what this returns: a pass of the queue may start runs in between. */
+  upBeforeSettled(): () => void {
+    const resolve = this.pending;
+    this.pending = null;
+    this.isUp = true;
+    return () => resolve?.({ up: true, launched: true });
   }
 }

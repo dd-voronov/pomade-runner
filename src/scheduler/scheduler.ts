@@ -14,7 +14,7 @@ import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { LaunchResult } from "pomade-kit/node";
-import type { AttachedTabActionPayload } from "pomade-kit/protocol";
+import { WORKSPACE_PROJECT_ID, type AttachedTabActionPayload } from "pomade-kit/protocol";
 import type { HostClient } from "pomade-kit/sdk";
 
 import { APP_ID, APP_VERSION } from "../app";
@@ -279,6 +279,14 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
       },
       log,
     }),
+    openRunTab: (run) => {
+      if (host === null || run.session === null) return;
+      const where = run.project ?? WORKSPACE_PROJECT_ID;
+      host.tabs.openAttached({ session: { app: APP_ID, session: run.session }, title: run.name, projectId: where }).then(
+        () => log(`run ${run.job} ${run.run}: its tab opened in Pomade (${where})`),
+        (err: unknown) => log(`run ${run.job} ${run.run}: cannot open its tab in Pomade — ${err instanceof Error ? err.message : String(err)}`),
+      );
+    },
     turns: options.turns,
     shell: options.shell,
     ...(options.notStartedMs === undefined ? {} : { notStartedMs: options.notStartedMs }),

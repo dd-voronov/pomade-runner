@@ -16,14 +16,18 @@ export const POMADE_UP_WAIT_MS = 60_000;
 /** How often it looks while it waits. */
 export const POMADE_UP_POLL_MS = 250;
 
+/** How an opening ended: Pomade up for agent runs — `launched` when this opening started it, not a
+ *  Pomade that was running already — or why it is not, words that follow "cannot start — ". */
+export type PomadeOpening = { up: true; launched: boolean } | { up: false; why: string };
+
 /** Pomade for agent runs, as the run lifecycle sees it. */
 export interface PomadeForRuns {
   /** Whether an agent run can start now: Runner is connected to Pomade, Pomade is ready, and no
    *  launch of it is under way. */
   up(): boolean;
-  /** Open Pomade, or join the opening under way; resolves `null` once it is up for agent runs,
-   *  else why it is not — words that follow "cannot start — ". */
-  open(): Promise<string | null>;
+  /** Open Pomade, or join the opening under way; resolves once it is up for agent runs, or with
+   *  why it is not. */
+  open(): Promise<PomadeOpening>;
 }
 
 export interface PomadeOpenOptions {
@@ -54,7 +58,7 @@ export function pomadeOpener(options: PomadeOpenOptions): PomadeForRuns {
   const pollMs = options.pollMs ?? POMADE_UP_POLL_MS;
   const now = options.now ?? ((): number => performance.now());
   const sleep = options.sleep ?? ((ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)));
-  let opening: Promise<string | null> | null = null;
+  let opening: Promise<PomadeOpening> | null = null;
 
   /** Wait until Runner is connected, Pomade ready and the Agents app answers; why not, at the bound. */
   async function untilUp(opened: string): Promise<string | null> {
@@ -78,24 +82,27 @@ export function pomadeOpener(options: PomadeOpenOptions): PomadeForRuns {
     }
   }
 
-  async function openNow(): Promise<string | null> {
-    if (options.connected()) return untilUp("Pomade is running");
+  /** The opening's end once the wait for up gave `why`. */
+  const ended = (why: string | null, launched: boolean): PomadeOpening => (why === null ? { up: true, launched } : { up: false, why });
+
+  async function openNow(): Promise<PomadeOpening> {
+    if (options.connected()) return ended(await untilUp("Pomade is running"), false);
     options.log("Pomade: opening it for an agent run");
     const launched = await options.launch();
-    if (launched.status === "failed") return `Pomade could not be opened: ${launched.reason}`;
-    if (launched.status === "rejected") return `Pomade refused Runner (${launched.reason})`;
+    if (launched.status === "failed") return { up: false, why: `Pomade could not be opened: ${launched.reason}` };
+    if (launched.status === "rejected") return { up: false, why: `Pomade refused Runner (${launched.reason})` };
     // Runner's own connection serves its API; this one only told that Pomade answers.
     launched.host.close();
     options.log(launched.launched ? `Pomade: opened${launched.pid === undefined ? "" : ` (pid ${launched.pid})`}; waiting until it is ready` : "Pomade: it was running; waiting until it is ready");
     if (!options.connected()) options.reconnect();
-    return untilUp(launched.launched ? "Pomade opened" : "Pomade is running");
+    return ended(await untilUp(launched.launched ? "Pomade opened" : "Pomade is running"), launched.launched);
   }
 
   return {
     up: () => opening === null && options.agents() !== null,
     open() {
       opening ??= openNow()
-        .catch((err: unknown) => `Pomade could not be opened: ${errorText(err)}`)
+        .catch((err: unknown): PomadeOpening => ({ up: false, why: `Pomade could not be opened: ${errorText(err)}` }))
         .finally(() => {
           opening = null;
         });

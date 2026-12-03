@@ -4,8 +4,9 @@
 // the scripted fake agent CLI as the roster's Claude — started once so it records how to launch it
 // (`host.json`) and then closed: at a weekday 7:00 the scheduler opens Pomade through that record,
 // a script due with it runs meanwhile, a second agent run due with it waits for the same launch,
-// and once Pomade and the Agents app are up both agent runs start, in their order, and
-// Runner's panel in that Pomade shows them running, the job in Next up. The test reaches the Pomade
+// and once Pomade and the Agents app are up both agent runs start, in their order; the first one's
+// tab opens in its job's project, in front, the second opens none; and Runner's panel in that
+// Pomade shows them running, the job in Next up. The test reaches the Pomade
 // the scheduler opened over the DevTools protocol (a port added to the recorded launch) and closes
 // it at the end. With no Pomade recorded at all (`support/runner.ts`), the run fails with why and
 // its notice waits in Pomade's queue. `RUNNER_SHOTS=<dir>` saves a screenshot of the panel.
@@ -15,6 +16,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 
 import { _electron as electron, chromium, expect, test, type Browser, type Page } from "@playwright/test";
+import { WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
 
 import manifest from "../app/manifest.json" with { type: "json" };
 import { STRIP_ICON } from "../src/app";
@@ -35,9 +37,12 @@ const ZONE = { TZ: "Europe/Madrid" };
 /** A scheduler clock that starts at `local` (Madrid). */
 const clock = (local: string): Record<string, string> => ({ ...ZONE, POMADE_RUNNER_CLOCK: `${local}+01:00` });
 
-/** The weekday 7:00 morning summary. */
-const summaryJob = (prompt: string, folder = "Projects/notes"): string =>
-  `---\nkind: agent\nname: Morning summary\nfolder: ${folder}\nagent: claude\nschedule:\n  daily: { at: 7:00 }\n  only: weekdays\n---\n${prompt}\n`;
+/** The weekday 7:00 morning summary; `project` makes it a job of that project. */
+const summaryJob = (prompt: string, folder = "Projects/notes", project: string | null = null): string =>
+  `---\nkind: agent\nname: Morning summary\n${project === null ? "" : `project: ${project}\n`}folder: ${folder}\nagent: claude\nschedule:\n  daily: { at: 7:00 }\n  only: weekdays\n---\n${prompt}\n`;
+
+/** The project the morning summary is a job of. */
+const NOTES = "proj-notes";
 
 /** A port nothing listens on now. */
 function freePort(): Promise<number> {
@@ -102,6 +107,12 @@ test.describe("Pomade opened for an agent run", () => {
     await page.waitForURL("**/index.html");
     await expect(page.getByTestId("app-shell")).toBeVisible();
     await expect.poll(() => readFile(join(folders.home, "host.json"), "utf8").catch(() => "")).toContain('"launch"');
+    // A project for the morning summary; Pomade is left with the Workspace project in front.
+    await page.evaluate((project) => {
+      const stores = (window as unknown as { __pomadeStores: { useWorkspaceStore: { getState(): { addProject(project: unknown): void } } } }).__pomadeStores;
+      stores.useWorkspaceStore.getState().addProject(project);
+    }, { id: NOTES, name: "Notes", rootPath: "Projects/notes", visibleAgents: ["*"], order: 0 });
+    await expect.poll(() => readFile(join(folders.workspace, ".pomade", "workspace.json"), "utf8").catch(() => "")).toContain(NOTES);
     await first.close();
   });
 
@@ -133,7 +144,8 @@ test.describe("Pomade opened for an agent run", () => {
     // gets the time its own waits allow (Pomade up within 90 s, the turns done within 40 s).
     test.setTimeout(150_000);
     const jobs = join(folders.workspace, "Apps/pomade-runner/jobs");
-    await writeFile(join(jobs, "summary.md"), summaryJob("Write my morning summary. [long]"));
+    await mkdir(join(jobs, "notes"), { recursive: true });
+    await writeFile(join(jobs, "notes/summary.md"), summaryJob("Write my morning summary. [long]", "Projects/notes", NOTES));
     await writeFile(join(jobs, "inbox.md"), summaryJob("Tidy the drafts. [long]").replace("name: Morning summary", "name: Tidy drafts"));
     await writeFile(join(jobs, "backup.md"), "---\nkind: script\nname: Backup\nfolder: .\ncommand: echo backed up\nschedule:\n  daily: { at: 7:00 }\n---\n");
     // The recorded launch, with a DevTools port: the test reaches the Pomade the scheduler opens.
@@ -167,17 +179,17 @@ test.describe("Pomade opened for an agent run", () => {
     const pid = Number(/Pomade: opened \(pid (\d+)\)/.exec(output())?.[1]);
     opened = { pid, browser: null };
     await expect.poll(output, { timeout: 90_000 }).toContain("Pomade: up for agent runs\n");
-    await expect.poll(output, { timeout: 15_000 }).toMatch(/run inbox \S+: started \(scheduled\)\n[\s\S]*run summary \S+: started \(scheduled\)\n|run summary \S+: started \(scheduled\)\n[\s\S]*run inbox \S+: started \(scheduled\)\n/);
+    await expect.poll(output, { timeout: 15_000 }).toMatch(/run inbox \S+: started \(scheduled\)\n[\s\S]*run notes\/summary \S+: started \(scheduled\)\n|run notes\/summary \S+: started \(scheduled\)\n[\s\S]*run inbox \S+: started \(scheduled\)\n/);
     // Both agent runs due at 7:00 waited for the one launch, Pomade closed; the script due with them
     // ran without waiting; once Pomade was up, the agent runs started in the order they queued.
     const at = (pattern: RegExp): number => output().search(pattern);
     expect(output().match(/Pomade: opening it for an agent run/g)).toHaveLength(1);
-    const queued = [...output().matchAll(/run (summary|inbox) \S+: queued · opening Pomade\n/g)].map((match) => match[1]);
-    expect([...queued].sort()).toEqual(["inbox", "summary"]);
+    const queued = [...output().matchAll(/run (notes\/summary|inbox) \S+: queued · opening Pomade\n/g)].map((match) => match[1]);
+    expect([...queued].sort()).toEqual(["inbox", "notes/summary"]);
     expect(at(/Pomade: opening it/)).toBeLessThan(at(/connected to Pomade/));
     expect(at(/run backup \S+: started \(scheduled\)/)).toBeGreaterThan(-1);
     expect(at(/run backup \S+: started \(scheduled\)/)).toBeLessThan(at(/Pomade: up for agent runs/));
-    expect([...output().matchAll(/run (summary|inbox) \S+: started \(scheduled\)\n/g)].map((match) => match[1])).toEqual(queued);
+    expect([...output().matchAll(/run (notes\/summary|inbox) \S+: started \(scheduled\)\n/g)].map((match) => match[1])).toEqual(queued);
     // No agent run starts before Runner is connected to the Pomade it opened. ("up for agent runs" is
     // logged when the opening resolves; another pass of the queue can see Pomade up and start a run
     // before that line, so it is no marker of order.)
@@ -188,6 +200,39 @@ test.describe("Pomade opened for an agent run", () => {
     opened = { pid, browser };
     const page = await pomadeWindow(browser);
     await expect(page.getByTestId("app-shell")).toBeVisible();
+
+    // The first run — the one that made Runner open Pomade — has its tab open in its job's
+    // project, which is in front, and the tab in front in it; the second run opens none.
+    const [first = ""] = queued;
+    const names: Record<string, string> = { "notes/summary": "Morning summary", inbox: "Tidy drafts" };
+    const projects: Record<string, string> = { "notes/summary": NOTES, inbox: WORKSPACE_PROJECT_ID };
+    const where = projects[first] ?? "";
+    await expect.poll(output).toMatch(new RegExp(`run ${first} \\S+: its tab opened in Pomade \\(${where}\\)\n`));
+    expect(output().match(/its tab opened in Pomade/g)).toHaveLength(1);
+    const front = (): Promise<{ project: string; active: string | null; attached: { project: string; id: string }[] }> =>
+      page.evaluate(() => {
+        type Tab = { id: string; kind: string };
+        const stores = (
+          window as unknown as {
+            __pomadeStores: {
+              useWorkspaceStore: { getState(): { activeProjectId: string } };
+              useTabsStore: { getState(): { tabsByProject: Record<string, Tab[] | undefined>; activeTabByProject: Record<string, string | undefined> } };
+            };
+          }
+        ).__pomadeStores;
+        const project = stores.useWorkspaceStore.getState().activeProjectId;
+        const tabs = stores.useTabsStore.getState();
+        const attached = Object.entries(tabs.tabsByProject).flatMap(([id, list]) => (list ?? []).filter((tab) => tab.kind === "attached").map((tab) => ({ project: id, id: tab.id })));
+        return { project, active: tabs.activeTabByProject[project] ?? null, attached };
+      });
+    await expect.poll(async () => (await front()).attached.map((tab) => tab.project)).toEqual([where]);
+    const shown = await front();
+    expect(shown.project).toBe(where);
+    expect(shown.active).toBe(shown.attached[0]?.id);
+    await expect(page.getByTestId(`tab-title-${shown.attached[0]?.id ?? ""}`)).toHaveText(`${names[first] ?? ""} · Runner`);
+    await page.mouse.move(900, 600);
+    await shoot(page, "pomade-opened-run-tab");
+
     await page.getByTestId(`strip-${STRIP_KEY}`).click();
     await expect(page.getByTestId(`panel-frame-${STRIP_KEY}`)).toBeVisible();
     await drawn(page);
@@ -199,8 +244,8 @@ test.describe("Pomade opened for an agent run", () => {
     await shoot(page, "pomade-opened-panel");
 
     // Both turns end, and the runs are done in the job's folder.
-    await expect.poll(async () => [...(await history("summary")), ...(await history("inbox"))].map((record) => record.state), { timeout: 40_000 }).toEqual(["done", "done"]);
-    const [summary] = await history("summary");
+    await expect.poll(async () => [...(await history("notes/summary")), ...(await history("inbox"))].map((record) => record.state), { timeout: 40_000 }).toEqual(["done", "done"]);
+    const [summary] = await history("notes/summary");
     const [inbox] = await history("inbox");
     for (const record of [summary, inbox]) expect(record).toMatchObject({ trigger: "scheduled", dueAt: Date.parse("2026-11-23T07:00:00+01:00"), agent: { agent: "claude", cwd: await realpath(join(folders.workspace, "Projects/notes")) } });
     expect(await history("backup")).toMatchObject([{ state: "done" }]);

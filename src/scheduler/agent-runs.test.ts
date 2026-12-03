@@ -75,6 +75,8 @@ describe("agent runs", () => {
   let connected: boolean;
   let pomade: FakePomade;
   let started: ActiveRun[];
+  /** The runs whose tab Runner opened in Pomade: job and run state when it did. */
+  let tabs: [string, string][];
   let finished: RunRecord[];
   let lines: string[];
   let runs: Runs;
@@ -106,6 +108,7 @@ describe("agent runs", () => {
       projectPath: () => null,
       agents: () => (connected ? agents : null),
       pomade,
+      openRunTab: (run) => tabs.push([run.job, run.state]),
       turns,
       shell: "/bin/zsh",
       pomadeGit: join(dir, "bin", "pomade-git"),
@@ -139,6 +142,7 @@ describe("agent runs", () => {
     connected = true;
     pomade = new FakePomade();
     started = [];
+    tabs = [];
     finished = [];
     lines = [];
     notices = [];
@@ -398,6 +402,50 @@ describe("agent runs", () => {
       await runs.tick();
       expect(kinds()).toEqual(["backup", "summary", "inbox"]);
       expect(pomade.opened).toBe(1);
+      // Only the run that made Runner open Pomade has its tab opened, once it runs.
+      expect(tabs).toEqual([["summary", "running"]]);
+    });
+
+    it("the run that opened Pomade has its tab opened once it starts, also when a pass of the queue starts it before the opening's end reaches the lane", async () => {
+      minutes(1);
+      await runs.tick();
+      const settle = pomade.upBeforeSettled();
+      // A tick that sees Pomade up starts the run before the opening's end is told.
+      await runs.tick();
+      expect(kinds()).toEqual(["backup", "summary"]);
+      expect(tabs).toEqual([]);
+      settle();
+      await settled();
+      expect(tabs).toEqual([["summary", "running"]]);
+    });
+
+    it("a run the opening found Pomade running for, a run while Pomade is up and a run whose opening failed open no tab", async () => {
+      minutes(1);
+      await runs.tick();
+      pomade.settle(null, false);
+      await settled();
+      expect(kinds()).toEqual(["backup", "summary"]);
+      minutes(1);
+      await runs.tick();
+      expect(kinds()).toEqual(["backup", "summary"]);
+      sessions.end(sessions.list().find((session) => session.job === "backup")?.id ?? "", "exited", 0);
+      await runs.tick();
+      expect(kinds()).toEqual(["backup", "summary", "inbox"]);
+      expect(tabs).toEqual([]);
+    });
+
+    it("an opening that fails opens no tab, and the next opening's first run is the one whose tab opens", async () => {
+      minutes(1);
+      await runs.tick();
+      pomade.settle("Pomade could not be opened: Pomade did not become ready in time");
+      await settled();
+      minutes(1);
+      await runs.tick();
+      expect(pomade.opened).toBe(2);
+      pomade.settle(null);
+      await settled();
+      expect(kinds()).toEqual(["backup", "inbox"]);
+      expect(tabs).toEqual([["inbox", "running"]]);
     });
 
     it("Run now of an agent job while Pomade is not up queues it behind the opening", async () => {
@@ -438,6 +486,7 @@ describe("agent runs", () => {
       pomade.settle(null);
       await settled();
       expect(kinds()).toEqual(["backup", "summary"]);
+      expect(tabs).toEqual([["summary", "running"]]);
     });
   });
 
