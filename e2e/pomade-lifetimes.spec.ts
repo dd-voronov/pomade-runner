@@ -20,7 +20,7 @@ import type { RunRecord } from "../src/scheduler/model";
 import type { ServicesReport } from "../src/keeper/model";
 import { DIST, cleanEnv, removeDir, run, tempDir } from "./support/env";
 import { alive, expectNothingLeft, stopKeeper } from "./support/keeper";
-import { pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
+import { RECONNECT_TIMEOUT_MS, closePomade, pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
 import { startSchedulerProcess, type SchedulerProcess } from "./support/scheduler";
 
 const ALPHA = "proj-alpha";
@@ -92,7 +92,7 @@ test.describe("service lifetimes in Pomade", () => {
       await store("setActiveProject", WORKSPACE_PROJECT_ID);
       await quitPomade();
       await launchPomade();
-      await expect.poll(() => (scheduler?.output().match(/Pomade started/g) ?? []).length, { timeout: 15_000 }).toBeGreaterThan(ready);
+      await expect.poll(() => (scheduler?.output().match(/Pomade started/g) ?? []).length, { timeout: RECONNECT_TIMEOUT_MS }).toBeGreaterThan(ready);
     } else {
       await launchPomade();
       if (scheduler === null || scheduler.child.exitCode !== null || scheduler.child.signalCode !== null) await startTheScheduler();
@@ -164,7 +164,7 @@ test.describe("service lifetimes in Pomade", () => {
 
   test.afterAll(async () => {
     await scheduler?.kill();
-    await quitPomade();
+    await closePomade(app);
     await stopKeeper(keeperSocket, pids);
     await expectNothingLeft(tmp);
     await removeDir(tmp);

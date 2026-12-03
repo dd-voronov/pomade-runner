@@ -26,11 +26,12 @@ import type { HostClient } from "pomade-kit/sdk";
 import manifest from "../app/manifest.json" with { type: "json" };
 import { callScheduler } from "../src/scheduler/control/client";
 import type { RunRecord } from "../src/scheduler/model";
-import { newRoute } from "../src/integrations/runner-api";
+import { newRoute, SERVICE_ACTION_TIMEOUT_MS } from "../src/integrations/runner-api";
 import type { ServicesReport } from "../src/keeper/model";
 import { DIST, cleanEnv, removeDir, run, tempDir } from "./support/env";
+import { drawn } from "./support/frames";
 import { alive, expectNothingLeft, stopKeeper } from "./support/keeper";
-import { pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
+import { RECONNECT_TIMEOUT_MS, closePomade, pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
 import { startSchedulerProcess, type SchedulerProcess } from "./support/scheduler";
 
 const SHOP = "proj-shop";
@@ -122,6 +123,8 @@ test.describe("Pomade's hooks in Pomade", () => {
     const runner = await connectAsRunner();
     try {
       await runner.tabs.openApp({ route: newRoute(project), projectId: WORKSPACE_PROJECT_ID });
+      // The tab just brought to front drops a click sent before Pomade's window has drawn it.
+      await drawn(page);
       const form = tab.getByTestId("form-service");
       await form.getByRole("textbox", { name: "Name", exact: true }).fill(name);
       await form.getByRole("textbox", { name: "Command", exact: true }).fill(`echo ${name.toLowerCase()}; while :; do sleep 1; done`);
@@ -194,7 +197,7 @@ test.describe("Pomade's hooks in Pomade", () => {
 
   test.afterAll(async () => {
     await scheduler?.kill();
-    await app?.close();
+    await closePomade(app);
     await stopKeeper(keeperSocket, pids);
     await expectNothingLeft(tmp);
     await removeDir(tmp);
@@ -332,13 +335,17 @@ test.describe("Pomade's hooks in Pomade", () => {
     const runner = await connectAsRunner();
     try {
       await runner.tabs.openApp({ route: "", projectId: WORKSPACE_PROJECT_ID });
+      // Brought to front, the tab takes a click only once the window has drawn it: one sent earlier
+      // reaches Pomade's window, not the frame, and Start service would never be asked.
+      await drawn(page);
       const row = (job: string) => tab.locator(`[data-testid="job-row"][data-job="${job}"]`);
       const labels = (job: string) => row(job).getByRole("button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
       // Board was stopped by you (T-019 above): its last output is in the keeper.
       await expect(row("shop-2/board").getByTestId("job-status")).toHaveText("stopped by you");
       expect(await labels("shop-2/board")).toEqual(["Open terminal", "Start service", "Edit", "Delete"]);
       await row("shop-2/board").getByRole("button", { name: "Start service" }).click();
-      await expect(tab.getByTestId("toast").last()).toHaveText("RunnerBoard started");
+      // Start waits its turn behind the supervision under way; the row asks with this budget.
+      await expect(tab.getByTestId("toast").last()).toHaveText("RunnerBoard started", { timeout: SERVICE_ACTION_TIMEOUT_MS });
       await expect(row("shop-2/board").getByTestId("job-status")).toHaveText(/^(starting|running · up )/);
       pids.push((await service("shop-2/board"))?.session?.info.pid ?? 0);
       await expect.poll(() => labels("shop-2/board")).toEqual(["Open terminal", "Stop service", "Edit", "Delete"]);
@@ -361,6 +368,7 @@ test.describe("Pomade's hooks in Pomade", () => {
       await mkdir(join(jobs, "other"), { recursive: true });
       await writeFile(join(jobs, "other/site.md"), `---\nkind: service\nname: Site\nproject: proj-other\nfolder: Projects/other\ncommand: "echo site; while :; do sleep 1; done"\nstart: project-first-open\n---\n`);
       await runner.tabs.openApp({ route: "", projectId: WORKSPACE_PROJECT_ID });
+      await drawn(page);
       await expect(row("other/site").getByTestId("job-status")).toHaveText("waiting for first open");
       expect(await labels("other/site")).toEqual(["Start service", "Edit", "Delete"]);
       await row("other/site").getByRole("button", { name: "Start service" }).click();
@@ -384,7 +392,9 @@ test.describe("Pomade's hooks in Pomade", () => {
     await expect.poll(() => alive(dash), { timeout: QUIT_GRACE_MS + 8000 }).toBe(false);
     expect(running?.output()).toContain("Pomade is not running: the services that run with it stop");
     await expect.poll(async () => (await service("shop-2/dash"))?.state).toBe("waiting-for-pomade");
+    const starts = (running?.output().match(/Z Pomade started$/gm) ?? []).length;
     await launchPomade();
+    await expect.poll(() => (running?.output().match(/Z Pomade started$/gm) ?? []).length, { timeout: RECONNECT_TIMEOUT_MS }).toBeGreaterThan(starts);
     await expect.poll(() => printed("updates")).toEqual(["updates", "updates"]);
     // A new launch, with a new start id: the hooks fired for it.
     const after = await launches();

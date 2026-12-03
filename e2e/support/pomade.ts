@@ -2,8 +2,11 @@
 // It is used as it stands — its built Electron app (`out/`), its Electron runtime and its `pomade`
 // command — and never built or changed from here.
 
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+
+import type { ElectronApplication } from "@playwright/test";
 
 import { REPO, cleanEnv } from "./env";
 
@@ -55,4 +58,31 @@ export function pomadeEnv(folders: PomadeFolders, extra: Record<string, string> 
     POMADE_HOME: folders.home,
     ...extra,
   });
+}
+
+/** How long a scheduler may take to be back with a relaunched Pomade: pomade-kit's `stayConnected`
+ *  retries a Pomade that is not there with a back-off that grows to 5 s, so the try that finds the
+ *  new Pomade can come 5 s after its launch, and Pomade's own start comes on top. */
+export const RECONNECT_TIMEOUT_MS = 15_000;
+
+/** How long a test Pomade may take to quit in teardown before it is killed. */
+const QUIT_TIMEOUT_MS = 10_000;
+
+/** Quit a test Pomade in teardown, killing it when its quit does not end within
+ *  `QUIT_TIMEOUT_MS`: on a loaded Mac a quit can hang past the hook's whole budget, and a hook that
+ *  times out skips the rest of the teardown — the keeper's stop with it, so the keeper and its
+ *  sessions outlive the run. */
+export async function closePomade(app: ElectronApplication | null): Promise<void> {
+  if (app === null) return;
+  const child = app.process();
+  const exited = child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : once(child, "exit").then(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), QUIT_TIMEOUT_MS)));
+  const quit = await Promise.race([app.close().then(() => "quit" as const, () => "quit" as const), late]);
+  clearTimeout(timer);
+  if (quit === "late") {
+    console.warn(`Pomade pid ${child.pid ?? "?"} did not quit within ${QUIT_TIMEOUT_MS} ms; killing it`);
+    child.kill("SIGKILL");
+  }
+  await exited;
 }

@@ -47,7 +47,7 @@ import { AGENTS_APP, fakeAgents, type FakeAgents } from "./support/agents";
 import { DIST, cleanEnv, removeDir, run, tempDir } from "./support/env";
 import { drawn } from "./support/frames";
 import { alive, expectNothingLeft, keeperAt, stopKeeper } from "./support/keeper";
-import { pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
+import { closePomade, pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
 import { serviceFile } from "./support/runner";
 import { startSchedulerProcess, type SchedulerProcess } from "./support/scheduler";
 
@@ -125,7 +125,7 @@ test.describe("agent runs in Pomade", () => {
 
   test.afterAll(async () => {
     await scheduler?.kill();
-    await app?.close();
+    await closePomade(app);
     await stopKeeper(keeperSocket);
     await expectNothingLeft(tmp);
     await removeDir(tmp);

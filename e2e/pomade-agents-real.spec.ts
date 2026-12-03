@@ -28,7 +28,7 @@ import { runTriggerWords, type RunRecord } from "../src/scheduler/model";
 import { fakeAgents } from "./support/agents";
 import { DIST, cleanEnv, removeDir, run, tempDir } from "./support/env";
 import { expectNothingLeft, stopKeeper } from "./support/keeper";
-import { pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
+import { closePomade, pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
 import { startSchedulerProcess, type SchedulerProcess } from "./support/scheduler";
 
 const REAL = process.env.AGENTS_APP_DIST;
@@ -116,7 +116,7 @@ test.describe("Runner with the real Agents app", () => {
   test.afterAll(async () => {
     runner?.close();
     await scheduler?.kill();
-    await app?.close();
+    await closePomade(app);
     await stopKeeper(keeperSocket);
     await expectNothingLeft(tmp);
     await removeDir(tmp);

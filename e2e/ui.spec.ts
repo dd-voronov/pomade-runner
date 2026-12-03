@@ -5230,7 +5230,11 @@ test.describe("the countdown to the next run", () => {
         switch: { position: "running", since: null }, heldRuns: 0,
       };
       await page.evaluate((r) => window.setRuns({ report: r, history: [] }), report);
-      await expect(app(page).getByTestId(page === panel ? "next-up-item" : "job-next").first()).toBeVisible();
+      // The report has landed before the clock stops: the fake host delivers on timers, which a
+      // stopped clock holds. Next up shows only once it has; the Jobs row says "—" until then.
+      const at = new Date(due);
+      const clockTime = `${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`;
+      await expect(page === panel ? app(page).getByTestId("next-up-item").first() : app(page).getByTestId("job-next").filter({ hasText: `Today ${clockTime}` })).toBeVisible();
       await page.clock.pauseAt(stop);
     }
     return { panel, jobs };

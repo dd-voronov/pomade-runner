@@ -75,7 +75,15 @@ test.describe("scheduler and command", () => {
   });
 
   test.afterEach(async () => {
-    for (const scheduler of started.splice(0)) await scheduler.kill();
+    for (const scheduler of started.splice(0)) {
+      // A scheduler still starting its keeper: the keeper is spawned, and answers only once that
+      // start settles (pomade-kit's startKeeper waits up to 10 s); stopped before, it would be
+      // left with no scheduler and out of stopKeeper's reach.
+      if (scheduler.child.exitCode === null && scheduler.child.signalCode === null) {
+        await expect.poll(() => scheduler.output(), { timeout: 15_000 }).toMatch(/keeper: (connected|not reachable|refused)/);
+      }
+      await scheduler.kill();
+    }
     await stopKeeper(keeperSocket);
     await expectNothingLeft(tmp);
     await removeDir(tmp);

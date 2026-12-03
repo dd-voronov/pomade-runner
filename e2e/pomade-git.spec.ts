@@ -25,7 +25,7 @@ import { DIST, cleanEnv, removeDir, run, tempDir } from "./support/env";
 import { drawn } from "./support/frames";
 import { createGitFixture, gitEnv, type GitFixture } from "./support/git";
 import { expectNothingLeft, stopKeeper } from "./support/keeper";
-import { pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
+import { closePomade, pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
 import { startSchedulerProcess, type SchedulerProcess } from "./support/scheduler";
 
 const SHOTS = process.env.RUNNER_SHOTS;
@@ -72,7 +72,7 @@ test.describe("git jobs in Pomade", () => {
 
   test.afterAll(async () => {
     await scheduler?.kill();
-    await app?.close();
+    await closePomade(app);
     await stopKeeper(keeperSocket);
     await expectNothingLeft(tmp);
     await removeDir(tmp);

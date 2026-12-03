@@ -18,7 +18,7 @@ import type { RunRecord } from "../src/scheduler/model";
 import { DIST, cleanEnv, removeDir, run, tempDir } from "./support/env";
 import { drawn } from "./support/frames";
 import { expectNothingLeft, stopKeeper } from "./support/keeper";
-import { pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
+import { closePomade, pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
 import { startSchedulerProcess, type SchedulerProcess } from "./support/scheduler";
 
 const STRIP_KEY = `app-${manifest.id}-${STRIP_ICON}`;
@@ -59,7 +59,7 @@ test.describe("missed runs in Pomade", () => {
 
   test.afterAll(async () => {
     for (const scheduler of schedulers.splice(0)) await scheduler.kill();
-    await app?.close();
+    await closePomade(app);
     await stopKeeper(keeperSocket);
     await expectNothingLeft(tmp);
     await removeDir(tmp);

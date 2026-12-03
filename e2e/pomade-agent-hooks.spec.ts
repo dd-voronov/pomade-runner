@@ -22,7 +22,7 @@ import { runTriggerWords } from "../src/scheduler/model";
 import { AGENTS_APP, fakeAgents } from "./support/agents";
 import { DIST, cleanEnv, removeDir, run, tempDir } from "./support/env";
 import { expectNothingLeft, stopKeeper } from "./support/keeper";
-import { pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
+import { closePomade, pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
 import { startSchedulerProcess, type SchedulerProcess } from "./support/scheduler";
 
 const NOTES = "proj-notes";
@@ -96,7 +96,7 @@ test.describe("the agents' hooks in Pomade", () => {
 
   test.afterAll(async () => {
     await scheduler?.kill();
-    await app?.close();
+    await closePomade(app);
     await stopKeeper(keeperSocket);
     await expectNothingLeft(tmp);
     await removeDir(tmp);

@@ -17,6 +17,7 @@ import type { HostClient } from "pomade-kit/sdk";
 
 import manifest from "../app/manifest.json" with { type: "json" };
 import { STRIP_ICON } from "../src/app";
+import { ALIVE_MS } from "../src/keeper/supervisor";
 import { callScheduler } from "../src/scheduler/control/client";
 import type { RunRecord } from "../src/scheduler/model";
 import { DIST, cleanEnv, removeDir, run, tempDir } from "./support/env";
@@ -24,12 +25,16 @@ import { drawn } from "./support/frames";
 import { blankSchedule, type ScheduleValues } from "../src/ui/form/schedule";
 import { newForm, setFolder, setValue, switchKind, wouldBe } from "../src/ui/form/state";
 import { runningSession, sessionInfo, sessionsReport, expectNothingLeft, stopKeeper } from "./support/keeper";
-import { pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
+import { RECONNECT_TIMEOUT_MS, closePomade, pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
 import { startSchedulerProcess, type SchedulerProcess } from "./support/scheduler";
 
 const VERSION = manifest.version;
 const SHOTS = process.env.RUNNER_SHOTS;
 const STRIP_KEY = `app-${manifest.id}-${STRIP_ICON}`;
+/** How long a run Runner was asked for takes to be in History: a login shell started in a PTY by the
+ *  keeper, its end settled (LOG_SETTLE_MS) and seen on the next tick. Its program runs on the machine
+ *  as it is: on a loaded one the shell's start alone can take seconds. */
+const RUN_RECORDED_MS = 15_000;
 
 async function shoot(page: Page, name: string): Promise<void> {
   if (!SHOTS) return;
@@ -73,7 +78,7 @@ test.describe("Runner in Pomade", () => {
 
   test.afterAll(async () => {
     await scheduler?.kill();
-    await app?.close();
+    await closePomade(app);
     await stopKeeper(keeperSocket, pids);
     await expectNothingLeft(tmp);
     await removeDir(tmp);
@@ -212,9 +217,9 @@ test.describe("Runner in Pomade", () => {
     await expect.poll(() => running.output()).toContain("jobs: 3 job files, 0 invalid\n");
 
     expect((await command("run", "fine")).code).toBe(0);
-    await expect.poll(() => history("fine")).toEqual([expect.objectContaining({ state: "done" }) as RunRecord]);
+    await expect.poll(() => history("fine"), { timeout: RUN_RECORDED_MS }).toEqual([expect.objectContaining({ state: "done" }) as RunRecord]);
     expect((await command("run", "fail")).code).toBe(0);
-    await expect.poll(() => history("fail")).toEqual([expect.objectContaining({ state: "failed", exitCode: 3 }) as RunRecord]);
+    await expect.poll(() => history("fail"), { timeout: RUN_RECORDED_MS }).toEqual([expect.objectContaining({ state: "failed", exitCode: 3 }) as RunRecord]);
     await expect.poll(() => runnerNotices()).toEqual(["Fail failed"]);
     await expect(badge()).toHaveText("1");
     await expect(badge()).toHaveAttribute("data-urgent", "true");
@@ -239,7 +244,7 @@ test.describe("Runner in Pomade", () => {
   test("a failed run is a card in the panel's Needs you, counted by the badge; Open shows its red result card, which clears the card and the badge", async () => {
     const running = scheduler ?? (await startTheScheduler());
     expect((await command("run", "fail")).code).toBe(0);
-    await expect.poll(async () => (await history("fail")).length).toBe(2);
+    await expect.poll(async () => (await history("fail")).length, { timeout: RUN_RECORDED_MS }).toBe(2);
     await expect(badge()).toHaveText("1");
     // The Notices panel is open since the test before: the Runner icon brings Runner's back.
     await page.getByTestId(`strip-${STRIP_KEY}`).click();
@@ -393,10 +398,10 @@ test.describe("Runner in Pomade", () => {
       await expect.poll(() => running.output()).toContain("session svc:ticker: Restart from its tab\n");
       await expect.poll(() => running.output()).toContain("service ticker: Restart\n");
       await expect.poll(() => running.output()).toContain("session svc:ticker: ended: stopped");
-      await expect.poll(async () => (await sessionInfo(schedulerSocket(), "svc:ticker"))?.pid).not.toBe(started.info.pid);
-      const restarted = await sessionInfo(schedulerSocket(), "svc:ticker");
-      pids.push(restarted?.pid ?? 0);
-      expect(restarted).toMatchObject({ state: "running" });
+      // The old session reads exited, its pid gone, until the new one is spawned under the same id.
+      const restarted = (await runningSession(schedulerSocket(), "svc:ticker", started)).info;
+      pids.push(restarted.pid ?? 0);
+      expect(restarted.pid).not.toBe(started.info.pid);
       await expect.poll(() => buffer(id)).not.toContain("got: before restart");
       await expect.poll(() => buffer(id)).toContain("tick 1");
       await expect(page.getByTestId(`attached-status-${id}`)).toHaveText("Running");
@@ -405,7 +410,7 @@ test.describe("Runner in Pomade", () => {
       await page.getByTestId(`close-${id}`).click();
       await expect.poll(() => attachedTabIds()).toHaveLength(0);
       await expect.poll(async () => (await sessionInfo(schedulerSocket(), "svc:ticker"))?.clients).toBe(0);
-      expect(await sessionInfo(schedulerSocket(), "svc:ticker")).toMatchObject({ state: "running", pid: restarted?.pid });
+      expect(await sessionInfo(schedulerSocket(), "svc:ticker")).toMatchObject({ state: "running", pid: restarted.pid });
 
       // Ctrl+C typed in a tab ends it as stopped by you.
       const again = await openTab(runner, "svc:ticker");
@@ -487,6 +492,8 @@ test.describe("Runner in Pomade", () => {
     await expect.poll(() => running.output()).toContain("jobs: 5 job files, 0 invalid\n");
     const stay = await runningSession(schedulerSocket(), "svc:stay");
     pids.push(stay.info.pid ?? 0);
+    // Up once it has run ALIVE_MS: a restarted scheduler finds it up at once, not starting.
+    await expect.poll(() => running.output(), { timeout: ALIVE_MS + 5_000 }).toContain("service stay: up\n");
 
     await app?.close();
     app = null;
@@ -512,15 +519,15 @@ test.describe("Runner in Pomade", () => {
     await writeFile(join(folders.workspace, "Apps/pomade-runner/jobs/late.md"), scriptFile("Late", "echo late >&2; exit 4"));
     await expect.poll(() => running.output()).toContain("jobs: 6 job files, 0 invalid\n");
     expect((await command("run", "late")).code).toBe(0);
-    await expect.poll(() => history("late")).toEqual([expect.objectContaining({ state: "failed", exitCode: 4 }) as RunRecord]);
+    await expect.poll(() => history("late"), { timeout: RUN_RECORDED_MS }).toEqual([expect.objectContaining({ state: "failed", exitCode: 4 }) as RunRecord]);
     await expect.poll(() => running.output()).toContain('notice "Late failed": queued for Pomade\'s next launch\n');
 
     app = await electron.launch({ executablePath: pomade.runtime, args: [pomade.main], env: pomadeEnv(folders, { POMADE_DEV_APPS: DIST }) });
     page = await app.firstWindow();
     await page.waitForURL("**/index.html");
     await expect(page.getByTestId("app-shell")).toBeVisible();
+    await expect.poll(() => running.output(), { timeout: RECONNECT_TIMEOUT_MS }).toContain("connected to Pomade");
     await expect.poll(() => runnerNotices()).toEqual(["Late failed"]);
-    await expect.poll(() => running.output()).toContain("connected to Pomade");
     await expect(badge()).toHaveText("1");
   });
 
@@ -610,7 +617,7 @@ test.describe("Runner in Pomade", () => {
       await expect(row.getByTestId("job-next")).toHaveText("on event");
       await row.getByRole("button", { name: "Run now" }).click();
       await expect(tab.getByTestId("toast").last()).toHaveText(/^RunnerRow script (started|queued) · trigger “manual”$/);
-      await expect.poll(() => history("row-script")).toEqual([expect.objectContaining({ state: "done", exitCode: 0, trigger: "manual" }) as RunRecord]);
+      await expect.poll(() => history("row-script"), { timeout: RUN_RECORDED_MS }).toEqual([expect.objectContaining({ state: "done", exitCode: 0, trigger: "manual" }) as RunRecord]);
       await expect(row.getByTestId("job-status")).toHaveText("done");
       await expect(row.getByTestId("job-last-sub")).toHaveText(/^today \d+:\d\d · \d+s · manual$/);
       await shoot(page, "pomade-jobs-row-done");
@@ -782,7 +789,7 @@ test.describe("Runner in Pomade", () => {
       }).toPass();
       await stop.click();
       await expect(tab.getByTestId("toast").last()).toHaveText("RunnerRow stop stopped by you");
-      await expect.poll(() => history("row-stop")).toEqual([expect.objectContaining({ state: "stopped-by-you", trigger: "manual" }) as RunRecord]);
+      await expect.poll(() => history("row-stop"), { timeout: RUN_RECORDED_MS }).toEqual([expect.objectContaining({ state: "stopped-by-you", trigger: "manual" }) as RunRecord]);
       await expect.poll(icons).toEqual(["Run now", "Edit", "Delete"]);
       expect(await edit.evaluate((b) => b.getBoundingClientRect().left)).toBe(left);
       await expect(row.getByTestId("job-status")).toHaveText("stopped by you");
@@ -915,7 +922,7 @@ test.describe("Runner in Pomade", () => {
       await expect.poll(async () => (await command("list")).stdout).toContain("Follower");
 
       expect((await command("run", "parent")).code).toBe(0);
-      await expect.poll(() => history("follower"), { timeout: 15_000 }).toEqual([
+      await expect.poll(() => history("follower"), { timeout: RUN_RECORDED_MS }).toEqual([
         expect.objectContaining({ state: "done", trigger: "chain", cause: expect.objectContaining({ kind: "chain", job: "parent", name: "Parent", result: "done" }) as unknown, lastLines: ["after parent done"] }) as RunRecord,
       ]);
 
@@ -942,10 +949,10 @@ test.describe("Runner in Pomade", () => {
     // Follower fired once in the test before: ten more firings run it, the eleventh pauses it.
     for (let firing = 2; firing <= 10; firing++) {
       expect((await command("run", "parent")).code).toBe(0);
-      await expect.poll(async () => (await history("follower")).length, { timeout: 15_000 }).toBe(firing);
+      await expect.poll(async () => (await history("follower")).length, { timeout: RUN_RECORDED_MS }).toBe(firing);
     }
     expect((await command("run", "parent")).code).toBe(0);
-    await expect.poll(async () => (await history("parent")).length, { timeout: 15_000 }).toBe(11);
+    await expect.poll(async () => (await history("parent")).length, { timeout: RUN_RECORDED_MS }).toBe(11);
     await expect.poll(() => running.output(), { timeout: 15_000 }).toContain("job follower: fired more than 10 times in 10 min by hooks or chains — looks like a loop; paused until Resume\n");
     expect(await history("follower")).toHaveLength(10);
 
@@ -963,7 +970,7 @@ test.describe("Runner in Pomade", () => {
     expect(running.output()).toContain("job follower: Resume — hooks and chains fire it again\n");
 
     expect((await command("run", "parent")).code).toBe(0);
-    await expect.poll(async () => (await history("follower")).length, { timeout: 15_000 }).toBe(11);
+    await expect.poll(async () => (await history("follower")).length, { timeout: RUN_RECORDED_MS }).toBe(11);
   });
 
   test("T-010 · a login hook made in the job form runs at the next Mac login, as a hand-written one does", async () => {
