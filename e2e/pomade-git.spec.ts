@@ -255,7 +255,7 @@ test.describe("git jobs in Pomade", () => {
     await windowRegainsFocus();
     const lines = (path: string): ReturnType<Page["getByTestId"]> => page.getByTestId(`git-scheduled-${path}`);
     await expect(lines(paths[0] ?? "")).toHaveText(["Scheduled: Commit & push · daily at 9:00 — edit in Runner"]);
-    await expect(lines(paths[1] ?? "")).toHaveText(["Scheduled: Commit & push · daily at 9:00 — edit in Runner", "Scheduled: Fetch · manual — edit in Runner"], { ignoreCase: true });
+    await expect(lines(paths[1] ?? "")).toHaveText(["Scheduled: Commit & push · daily at 9:00 — edit in Runner", "Job: Fetch · manual — edit in Runner"], { ignoreCase: true });
     await shoot(page, "pomade-git-same-name-rows");
   });
 
