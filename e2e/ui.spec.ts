@@ -3373,6 +3373,48 @@ test.describe("the Script form and the schedule picker", () => {
     await expect(app(page).getByTestId("hook-project").locator("option")).toHaveText(["Any project", "Workspace", "Alpha"]);
   });
 
+  test("T-064 · Agent session finished: Started by — Manual and Runner chips, Manual alone by default and never emptied, each pick written to the file, read back and said in Jobs", async ({ page }) => {
+    await start(page, "");
+    const pomade = "Fires only while Pomade is running, so there are no missed runs.";
+    let frame = await newScript(page, "Follow every session");
+    await frame.getByTestId("trigger-choice").getByRole("button", { name: "When something happens" }).click();
+    await frame.getByTestId("hook-event").selectOption({ label: "Session status changed to…" });
+    await expect(frame.getByTestId("hook-started-by-manual")).toHaveCount(0);
+    await frame.getByTestId("hook-event").selectOption({ label: "Agent session finished" });
+    const manual = frame.getByTestId("hook-started-by-manual");
+    const runner = frame.getByTestId("hook-started-by-runner");
+    await expect(frame.getByTestId("hook-box").getByText("Started by", { exact: true })).toBeVisible();
+    await expect(frame.getByTestId("hook-box").getByRole("checkbox")).toHaveText(["Manual", "Runner"]);
+    // Manual alone is where it starts, and the last pick cannot be taken off.
+    await expect(manual).toHaveAttribute("aria-checked", "true");
+    await expect(runner).toHaveAttribute("aria-checked", "false");
+    await expect(manual).toBeDisabled();
+    await expect(frame.getByTestId("hook-words")).toHaveText(`Runs after an agent session finishes${pomade}`);
+    await frame.getByTestId("help-hk.started-by").hover();
+    await expect(frame.getByRole("tooltip")).toHaveText(HELP["hk.started-by"].join(""));
+    await runner.click();
+    await expect(runner).toHaveAttribute("aria-checked", "true");
+    await expect(manual).toBeEnabled();
+    await expect(frame.getByTestId("hook-words")).toHaveText(`Runs after an agent session finishes (started by you or Runner)${pomade}`);
+    await frame.getByTestId("hook-words").hover();
+    await shoot(page, "tab-form-hook-session-finished-started-by");
+    await manual.click();
+    await expect(runner).toBeDisabled();
+    await expect(frame.getByTestId("hook-words")).toHaveText(`Runs after an agent session finishes (started by Runner)${pomade}`);
+    await manual.click();
+    await frame.getByTestId("hook-agent").selectOption({ label: "claude" });
+    expect(await create(page, "follow-every-session")).toBe(`${header("Follow every session")}hook: { event: session-finished, agent: claude, started-by: [manual, runner] }\n---\n`);
+    await expect(app(page).getByTestId("job-trigger").filter({ hasText: "started by" })).toHaveText("after a claude session finishes (started by you or Runner)");
+
+    // Edited: the form shows the file's pick; Manual alone leaves the field out.
+    await page.evaluate(() => window.mounted.navigate("edit/follow-every-session"));
+    frame = app(page);
+    await expect(frame.getByTestId("hook-started-by-manual")).toHaveAttribute("aria-checked", "true");
+    await expect(frame.getByTestId("hook-started-by-runner")).toHaveAttribute("aria-checked", "true");
+    await frame.getByTestId("hook-started-by-runner").click();
+    await expect(frame.getByTestId("hook-words")).toHaveText(`Runs after a claude session finishes${pomade}`);
+  });
+
   test("T-014 · without the Agents app an agent session hook says so under its pickers, and keeps the file's agent", async ({ page }) => {
     await page.clock.setFixedTime(NOW);
     await page.goto(harness({ route: "", agents: "none" }));

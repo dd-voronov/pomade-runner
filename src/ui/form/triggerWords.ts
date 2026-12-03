@@ -4,7 +4,7 @@
 import { LOOP_PROBLEM } from "../../jobs/check";
 import type { RosterAgent } from "pomade-kit/protocol";
 
-import { SESSION_STATUS_WORDS, SESSION_STATUSES, type ChainResult, type JobError, type JobsSnapshot, type ProjectRecord, type ServiceAction } from "../../jobs/model";
+import { SESSION_STATUS_WORDS, SESSION_STATUSES, STARTED_BY, type ChainResult, type JobError, type JobsSnapshot, type ProjectRecord, type ServiceAction, type StartedBy } from "../../jobs/model";
 import { chainWords, hookWords, RESULT_WORDS } from "../../jobs/words";
 import type { HelpKey } from "../help";
 import type { SelectOption } from "../kit";
@@ -24,6 +24,9 @@ export const EVENT_CHOICES: readonly { value: string; label: string; help: HelpK
   { value: "session-status", label: "Session status changed to…", help: "hk.session-status" },
   { value: CHAIN_CHOICE, label: "Another job finished", help: "hk.job-finished" },
 ];
+
+/** The Started by chips' labels: who started the session. */
+export const STARTED_BY_LABELS: Record<StartedBy, string> = { manual: "Manual", runner: "Runner" };
 
 /** Whether the form edits a hook on `event`; any other is said in words and changed in the file. */
 export function formOffersHook(event: string): boolean {
@@ -134,7 +137,13 @@ export function hookBoxWords(values: FormValues, snapshot: JobsSnapshot, warmUpM
       const pick = (value: string): string | null => (value.trim() === "" ? null : value.trim());
       const status = SESSION_STATUSES.find((one) => one === values.hookStatus.trim());
       const words = hookWords(
-        { event: values.hookEvent, project: pick(values.hookProject), agent: pick(values.hookAgent), status: values.hookEvent === "session-status" ? (status ?? null) : null },
+        {
+          event: values.hookEvent,
+          project: pick(values.hookProject),
+          agent: pick(values.hookAgent),
+          status: values.hookEvent === "session-status" ? (status ?? null) : null,
+          startedBy: values.hookEvent === "session-finished" ? STARTED_BY.filter((one) => values.hookStartedBy.includes(one)) : null,
+        },
         { project: (id) => projects.find((project) => project.id === id)?.name ?? id },
       );
       return { title: `Runs ${words}`, sub: POMADE_HOOK_SUB };

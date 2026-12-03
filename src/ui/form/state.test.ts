@@ -206,6 +206,7 @@ describe("editing a job file", () => {
       hookEvent: "login",
       hookProject: "",
       hookAgent: "",
+      hookStartedBy: ["manual"],
       hookStatus: "done",
       serviceChain: false,
       chainJob: "",

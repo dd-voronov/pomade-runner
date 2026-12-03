@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 import { WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
 
-import type { AgentJob, GitJob, HookEvent, JobsSnapshot, ProjectRecord, ScriptJob, SessionStatus } from "../jobs/model";
+import type { AgentJob, GitJob, HookEvent, Job, JobsSnapshot, ProjectRecord, ScriptJob, SessionStatus, StartedBy } from "../jobs/model";
 
 /** One event, as the firing path takes it: what the filters look at, and the context its runs get
  *  in their environment. */
@@ -23,6 +23,10 @@ export interface HookFiring {
   context: Record<string, string>;
   /** The event's project's name, as its runs' cause keeps it; absent when the event has none. */
   projectName?: string;
+  /** `session-finished`: who started the session; absent for any other event. */
+  startedBy?: StartedBy;
+  /** `session-finished` of a session Runner started: the name of the job whose run it was. */
+  startedByJob?: string | null;
 }
 
 /** Mac login: the scheduler's start (the scheduler is the login item). */
@@ -48,6 +52,10 @@ export interface SessionOfEvent {
   project: { id: string; root: string } | null;
   transcript: string;
   status: SessionStatus;
+  /** Runner started it — an agent job's run, or a session that run started, resumed since — and
+   *  that job's name. */
+  startedByRunner: boolean;
+  job: string | null;
 }
 
 /** An agent session's event — it finished, or its status changed (to `session.status`): the
@@ -55,7 +63,8 @@ export interface SessionOfEvent {
  *  `WORKSPACE_PROJECT_ID`), the status filter at its new status; its runs
  *  get `POMADE_SESSION_ID`, `POMADE_AGENT`, `POMADE_SESSION_STATUS`, `POMADE_SESSION_TRANSCRIPT`
  *  and, in a project, `POMADE_PROJECT` and, with the workspace known, `POMADE_PROJECT_PATH`
- *  (absolute). `projectName` is the project's name as Runner last heard it. */
+ *  (absolute). `projectName` is the project's name as Runner last heard it. A finished session also
+ *  tells who started it (`startedBy`) and, when Runner did, the job (`startedByJob`). */
 export function sessionFiring(event: "session-finished" | "session-status", session: SessionOfEvent, workspace: string | null, projectName: string | null): HookFiring {
   const context: Record<string, string> = {
     POMADE_SESSION_ID: session.sessionId,
@@ -69,15 +78,40 @@ export function sessionFiring(event: "session-finished" | "session-status", sess
   }
   const firing: HookFiring = { event, project: session.project?.id ?? WORKSPACE_PROJECT_ID, agent: session.agent, status: event === "session-status" ? session.status : null, context };
   if (session.project !== null && projectName !== null) firing.projectName = projectName;
+  if (event === "session-finished") {
+    firing.startedBy = session.startedByRunner ? "runner" : "manual";
+    if (session.startedByRunner) firing.startedByJob = session.job;
+  }
   return firing;
 }
 
-/** The jobs an event fires: valid, enabled scripts, git and agent jobs whose hook it matches. */
+/** Whether a job follows the sessions Runner started: an Agent session finished hook that takes them. */
+function followsRunner(job: Job): boolean {
+  return job.kind !== "service" && job.trigger.kind === "hook" && job.trigger.hook.event === "session-finished" && job.trigger.hook.startedBy?.includes("runner") === true;
+}
+
+/** The jobs an event fires: valid, enabled scripts, git and agent jobs whose hook it matches. An
+ *  Agent session finished hook takes the sessions of the origins it names (the person's alone when
+ *  it names none).
+ *
+ *  The loop guard of that hook: a session of an agent job that itself follows Runner's sessions
+ *  fires no agent job. An agent job's session end fires the agent jobs that follow Runner, whose
+ *  own session ends would fire them in turn — through itself or any ring of such jobs; the first
+ *  hop is the only one. Scripts and git jobs fire as always: they start no session. */
 export function hooked(snapshot: JobsSnapshot, firing: HookFiring): (ScriptJob | GitJob | AgentJob)[] {
+  const source = firing.startedBy === "runner" && firing.startedByJob != null ? snapshot.jobs.find((entry) => entry.valid && entry.job.name === firing.startedByJob) : undefined;
+  const relayed = source?.valid === true && followsRunner(source.job);
   return snapshot.jobs.flatMap((entry) => {
     if (!entry.valid || entry.job.kind === "service" || !entry.job.enabled || entry.job.trigger.kind !== "hook") return [];
     const { hook } = entry.job.trigger;
-    const passes = hook.event === firing.event && (hook.project === null || hook.project === firing.project) && (hook.agent === null || hook.agent === firing.agent) && (hook.status === null || hook.status === firing.status);
+    const origin = firing.startedBy ?? "manual";
+    const passes =
+      hook.event === firing.event &&
+      (hook.project === null || hook.project === firing.project) &&
+      (hook.agent === null || hook.agent === firing.agent) &&
+      (hook.status === null || hook.status === firing.status) &&
+      (hook.startedBy === null || hook.startedBy.includes(origin)) &&
+      !(relayed && entry.job.kind === "agent");
     return passes ? [entry.job] : [];
   });
 }

@@ -496,6 +496,7 @@ const FIELD_WORDS: Record<FormField, string> = {
   hookEvent: "event",
   hookProject: "event's project",
   hookAgent: "event's agent",
+  hookStartedBy: "event's started by",
   hookStatus: "event's status",
   serviceChain: "chain",
   chainJob: "chain's job",

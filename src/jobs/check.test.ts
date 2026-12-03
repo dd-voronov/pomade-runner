@@ -130,6 +130,10 @@ describe("valid job files", () => {
       ["{ event: project-created }", { event: "project-created" }],
       ["{ event: session-finished, agent: claude, project: p9Lq4_shop }", { event: "session-finished", agent: "claude", project: "p9Lq4_shop" }],
       ["{ event: session-status, status: done }", { event: "session-status", status: "done" }],
+      ["{ event: session-finished }", { event: "session-finished", startedBy: ["manual"] }],
+      ["{ event: session-finished, started-by: [runner] }", { event: "session-finished", startedBy: ["runner"] }],
+      ["{ event: session-finished, started-by: [runner, manual, runner] }", { event: "session-finished", startedBy: ["manual", "runner"] }],
+      ["{ event: session-finished, started-by: runner }", { event: "session-finished", startedBy: ["runner"] }],
     ];
     for (const [hook, expected] of hooks) {
       const job = valid("hooked.md", file(`kind: script\nname: Hooked\nfolder: .\ncommand: ./x.sh\nhook: ${hook}`));
@@ -222,10 +226,13 @@ describe("one file's problems: each names its line, its field and the fix", () =
     ["a hook with no event", file("kind: script\nname: B\nfolder: .\ncommand: ./x.sh\nhook: { agent: claude }"), { field: "hook", problem: "names no event" }],
     ["a hook with a bad event", file("kind: script\nname: B\nfolder: .\ncommand: ./x.sh\nhook: { event: logon }"), { field: "hook.event", fix: "write login" }],
     ["a hook filter its event does not take", file("kind: script\nname: B\nfolder: .\ncommand: ./x.sh\nhook: { event: login, project: p9Lq4_shop }"), { field: "hook.project", problem: "the login hook has no project filter", fix: "remove it" }],
-    ["a status filter on session-finished", file("kind: script\nname: B\nfolder: .\ncommand: ./x.sh\nhook: { event: session-finished, status: done }"), { field: "hook.status", fix: "remove it — this hook filters by project or agent" }],
+    ["a status filter on session-finished", file("kind: script\nname: B\nfolder: .\ncommand: ./x.sh\nhook: { event: session-finished, status: done }"), { field: "hook.status", fix: "remove it — this hook filters by project, agent or started-by" }],
     ["an unknown hook key", file("kind: script\nname: B\nfolder: .\ncommand: ./x.sh\nhook: { event: login, when: now }"), { field: "hook.when", problem: "the login hook does not take when" }],
     ["session-status with no status", file("kind: script\nname: B\nfolder: .\ncommand: ./x.sh\nhook: { event: session-status }"), { field: "hook", problem: "the session-status hook needs a status" }],
     ["session-status with a bad status", file("kind: script\nname: B\nfolder: .\ncommand: ./x.sh\nhook: { event: session-status, status: Done }"), { field: "hook.status", fix: "write done" }],
+    ["a started-by on a hook that has none", file("kind: script\nname: B\nfolder: .\ncommand: ./x.sh\nhook: { event: session-status, status: done, started-by: [runner] }"), { field: "hook.started-by", problem: "the session-status hook has no started-by filter" }],
+    ["a started-by naming no one", file("kind: script\nname: B\nfolder: .\ncommand: ./x.sh\nhook: { event: session-finished, started-by: [] }"), { field: "hook.started-by", problem: "names no one", fix: "write started-by: [manual, runner] — manual or runner" }],
+    ["a started-by with an origin it does not know", file("kind: script\nname: B\nfolder: .\ncommand: ./x.sh\nhook: { event: session-finished, started-by: [manual, runnr] }"), { field: "hook.started-by[1]", fix: "write runner" }],
     ["an empty hook agent", file("kind: script\nname: B\nfolder: .\ncommand: ./x.sh\nhook: { event: session-finished, agent: '' }"), { field: "hook.agent", problem: "is empty" }],
     ["missed on a hook job", file("kind: script\nname: B\nfolder: .\ncommand: ./x.sh\nhook: { event: login }\nmissed: skip"), { line: 7, field: "missed", problem: "only a scheduled job can miss a run" }],
     ["a bad missed", file(`${SCRIPT}\nmissed: later`), { field: "missed", fix: "use one of run-on-wake, wait-for-me or skip" }],

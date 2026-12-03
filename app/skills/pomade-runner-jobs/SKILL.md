@@ -94,8 +94,12 @@ operation kept ready to run by hand.
   | `project-first-open` | the first open of a project since Pomade started; a job made or enabled after that open does not run for it — it runs on the next Pomade start's first open | `project` (none = any project) |
   | `project-opened` | every time a project becomes the active one in Pomade, its first open included | `project` (none = any project) |
   | `project-created` | a project is created in Pomade | — |
-  | `session-finished` | an agent session the user ran ends (never one Runner started, so it can't loop) | `project`, `agent` (a roster id) |
+  | `session-finished` | an agent session ends: the user's (default) and, with `started-by`, an agent job's | `project`, `agent` (a roster id), `started-by` (a list of `manual` · `runner`; default `[manual]`) |
   | `session-status` | the user changes a session's status to `status` in the Agents app (Runner's sessions too) | `status` (required: `active` · `on-hold` · `done` · `done-skip`), `project`, `agent` |
+
+  A `session-finished` hook with `started-by: [runner]` or `[manual, runner]` also fires for the
+  sessions of agent jobs. So that no agent job fires itself, the end of an agent job's run that
+  itself follows Runner's sessions fires no other agent job; scripts and git jobs still fire.
 - **`after`** — a chain: `{ job: <id>, result: done | failed | any }` (default `done`). `<id>` is
   the other job's path inside the jobs folder without `.md`: `backup`, `blog/pull`.
   `failed` is any failure — an exit code, a signal, a time limit; a run the user stopped fires no

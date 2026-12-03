@@ -30,7 +30,7 @@ const script: ScriptJob = {
   overlap: "skip",
   timeLimitMinutes: null,
 };
-const hook: ScriptJob = { ...script, trigger: { kind: "hook", hook: { event: "login", project: null, agent: null, status: null } } };
+const hook: ScriptJob = { ...script, trigger: { kind: "hook", hook: { event: "login", project: null, agent: null, status: null, startedBy: null } } };
 const service: ServiceJob = { ...script, kind: "service", start: "login", ready: { kind: "alive" }, after: null } as unknown as ServiceJob;
 const git: GitJob = { ...script, kind: "git", git: { operation: "commit-push", repos: ["notes", "Journal"] } } as unknown as GitJob;
 

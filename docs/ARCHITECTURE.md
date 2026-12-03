@@ -326,11 +326,15 @@ Notes for humans and agents.
   empty is left out.
 - Values are read as YAML 1.2 core: `7:00` and `2026-11-20` are text, `yes` is not `true`.
 - Hook filters by event: `project-first-open` and `project-opened` take `project` (none = any project);
-  `session-finished` takes `project` and `agent`; `session-status` needs `status` (`active` ·
+  `session-finished` takes `project`, `agent` and `started-by`; `session-status` needs `status` (`active` ·
   `on-hold` · `done` · `done-skip`, the statuses of `pomade-agents`) and takes `project` and `agent`;
   the other events take none. On the two agent session hooks `project` may also be Pomade's
   Workspace project id (`WORKSPACE_PROJECT_ID`, `__workspace__`): the hook then fires only for
   sessions with no project.
+  `started-by` is a list of who started the sessions the `session-finished` hook fires for,
+  `manual` (a session the person started) and `runner` (a session an agent job started, a resumed
+  one included); left out it is `[manual]`, and it names at least one. It is read in that order, each
+  once.
 - A chain names an existing job, never itself and never a service (a service never finishes).
 
 **Repos of a git job** (`src/jobs/repo-entry.ts`). An entry of `git.repos` is what `pomade-git`
@@ -540,7 +544,7 @@ which agents get it is the person's choice, made by hand or in the Agents app.
 | First open of project X since Pomade started | `event: project-first-open` | platform event bus (`project.opened`) | `project` filter, none = any project; the Workspace project is no project here |
 | Project X opened (every time) | `event: project-opened` | platform event bus (`project.changed`) | every time a project becomes the active one, its first open included; `project` filter as above |
 | Project created | `event: project-created` | platform event bus (`project.created`) | — |
-| Agent session finished | `event: session-finished` | `pomade-agents` event B | sessions started by Runner never fire it (loop guard) |
+| Agent session finished | `event: session-finished` | `pomade-agents` event B | `started-by` picks whose sessions fire it: the person's (default) and Runner's; the loop guard stops an agent job that follows Runner's sessions from firing another |
 | Session status changed to X | `event: session-status` | `pomade-agents` event C | always fires: it is a user action |
 | Another job finished (done / failed / any) | `after: { job, result }` | Runner | a **chain** |
 
@@ -607,9 +611,17 @@ which agents get it is the person's choice, made by hand or in the Agents app.
   is logged and ignored. Like Pomade's, they are heard only while the scheduler is connected; the
   Agents app replays none.
   - **Agent session finished** fires on B, whatever its `reason` — one Runner does not know is an
-    end too. A session with `startedByRunner: true` never fires it (the loop guard for B): its run's
-    end, or its tab's when the Owner attached, would fire it, and a hook that runs an agent would
-    start the next.
+    end too. The hook's `started-by` picks the sessions it fires for: `manual` — a session with
+    `startedByRunner: false` — and `runner` — one with `startedByRunner: true` (the Agents app's
+    record keeps the mark, so a session an agent run started and the person resumed in a tab stays
+    Runner's); without it the hook takes `manual` alone.
+    - **Loop guard for B.** A Runner session's end fires the hooks that take `runner`; if one is
+      an agent job, its own session's end would fire it, or the next such job, over and over. So
+      a session of an agent job that itself follows Runner's sessions (a `session-finished` hook
+      with `runner` picked) fires no agent job: neither itself nor another that follows. Scripts
+      and git jobs fire as always: they start no session. The session's job is found by the
+      event's `job` (the job's name, unique among jobs). The 10-in-10-minutes safety net
+      stays behind it.
   - **Session status changed to X** fires on C when its `status` is the event's `to`. It always
     fires, a session Runner started too: a status change is the Owner's.
   - Both filter on the session's project (its stable id; a session in the Workspace bucket has none,

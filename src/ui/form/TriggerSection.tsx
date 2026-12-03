@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
 import { addDays, localDateOf, WEEKDAYS, type MonthDay, type Nth, type Weekday } from "pomade-kit/schedule";
 
-import { JOBS_FOLDER, type ChainResult, type JobError } from "../../jobs/model";
+import { JOBS_FOLDER, STARTED_BY, type ChainResult, type JobError } from "../../jobs/model";
 import { parseJobFile } from "../../jobs/parse";
 import { jobTriggerWords } from "../../jobs/words";
 import type { HelpKey } from "../help";
@@ -40,7 +40,7 @@ import {
   type ScheduleTarget,
   type ScheduleValues,
 } from "./schedule";
-import { ACTION_OPTIONS, agentPicks, CHAIN_CHOICE, chainJobOptions, EVENT_CHOICES, formOffersHook, hookBoxWords, isLoopError, projectPicks, RESULT_CHOICES, SERVICE_RESULT_OPTIONS, statusPicks } from "./triggerWords";
+import { ACTION_OPTIONS, agentPicks, CHAIN_CHOICE, chainJobOptions, EVENT_CHOICES, formOffersHook, hookBoxWords, isLoopError, projectPicks, RESULT_CHOICES, SERVICE_RESULT_OPTIONS, STARTED_BY_LABELS, statusPicks } from "./triggerWords";
 
 /** The time now, a fresh one every minute: the next runs move on while the form is open. */
 function useMinuteClock(): Date {
@@ -219,7 +219,8 @@ function HookEditor(props: FormProps): React.JSX.Element {
 }
 
 /** An agent session hook's filters in a box: a status change's Status, then Only in project and
- *  Only agent — the roster's agents; without the Agents app, the box says so. */
+ *  Only agent — the roster's agents; an Agent session finished hook's Started by; without the Agents
+ *  app, the box says so. */
 function SessionFilters({ host, state, set, projects }: FormProps): React.JSX.Element {
   const { values } = state;
   const roster = useRoster(host);
@@ -248,6 +249,24 @@ function SessionFilters({ host, state, set, projects }: FormProps): React.JSX.El
           {(id) => <Select id={id} options={agentPicks(roster.status === "ready" ? roster.value : [], agent)} value={agent} data-testid="hook-agent" onChange={(e) => set("hookAgent", e.target.value)} />}
         </Field>
       </div>
+      {values.hookEvent === "session-finished" && (
+        <Field label="Started by" help="hk.started-by">
+          {() => (
+            <Checks>
+              {STARTED_BY.map((origin) => {
+                const on = values.hookStartedBy.includes(origin);
+                // One origin at least stays picked: a hook that fires for no session is no hook.
+                const last = on && values.hookStartedBy.length === 1;
+                return (
+                  <Check key={origin} on={on} disabled={last} data-tip={last ? "Pick at least one" : undefined} data-testid={`hook-started-by-${origin}`} onClick={() => set("hookStartedBy", on ? values.hookStartedBy.filter((one) => one !== origin) : [...values.hookStartedBy, origin])}>
+                    {STARTED_BY_LABELS[origin]}
+                  </Check>
+                );
+              })}
+            </Checks>
+          )}
+        </Field>
+      )}
       {(roster.status === "absent" || roster.status === "failed") && (
         <div className={styles.notice} role="status" data-testid="agents-absent">
           <Icon name="warn" />

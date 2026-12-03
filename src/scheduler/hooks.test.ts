@@ -97,7 +97,7 @@ describe("hooks", () => {
   });
 
   it("the agents' events as the firing path takes them: the session's project, agent and new status for the filters, the session for the runs", () => {
-    const session = { sessionId: "s-1", agent: "claude", project: { id: "p1", root: "Projects/one" }, transcript: "/t/s-1.jsonl", status: "done" as const };
+    const session = { sessionId: "s-1", agent: "claude", project: { id: "p1", root: "Projects/one" }, transcript: "/t/s-1.jsonl", status: "done" as const, startedByRunner: false, job: null };
     const finished = sessionFiring("session-finished", session, "/ws", "One");
     expect(finished).toEqual({
       event: "session-finished",
@@ -106,6 +106,7 @@ describe("hooks", () => {
       status: null,
       context: { POMADE_PROJECT: "p1", POMADE_PROJECT_PATH: "/ws/Projects/one", POMADE_SESSION_ID: "s-1", POMADE_AGENT: "claude", POMADE_SESSION_STATUS: "done", POMADE_SESSION_TRANSCRIPT: "/t/s-1.jsonl" },
       projectName: "One",
+      startedBy: "manual",
     });
     expect(hooked(snapshot, finished).map((job) => job.id)).toEqual(["finished-any", "finished-claude-p1"]);
     const status = sessionFiring("session-status", { ...session, agent: "codex", project: null }, "/ws", null);
@@ -114,5 +115,59 @@ describe("hooks", () => {
     expect(hooked(snapshot, sessionFiring("session-finished", { ...session, project: null }, "/ws", null)).map((job) => job.id)).toEqual(["finished-any", "finished-workspace"]);
     expect(sessionFiring("session-status", session, null, null).context.POMADE_PROJECT_PATH).toBeUndefined();
     expect(sessionFiring("session-status", session, null, null).projectName).toBeUndefined();
+  });
+});
+
+describe("Agent session finished: who started the session", () => {
+  const agent = (name: string, hook: string): string => `---\nkind: agent\nname: ${name}\nfolder: .\nagent: claude\nhook: ${hook}\n---\nGo.\n`;
+  const jobs = checkJobs(
+    Object.entries({
+      "manual.md": script("Manual", "{ event: session-finished }"),
+      "runner-script.md": script("Runner script", "{ event: session-finished, started-by: [runner] }"),
+      "both-script.md": script("Both script", "{ event: session-finished, started-by: [manual, runner] }"),
+      "follower.md": agent("Follower", "{ event: session-finished, started-by: [runner] }"),
+      "follower-two.md": agent("Follower two", "{ event: session-finished, started-by: [manual, runner] }"),
+      "person-agent.md": agent("Person agent", "{ event: session-finished }"),
+      "plain.md": agent("Plain", "{ event: login }"),
+      "status.md": script("Status", "{ event: session-status, status: done }"),
+    }).map(([path, text]) => ({ path, text })),
+    { workspace: "/ws", projects: [] },
+  );
+  const session = { sessionId: "s-1", agent: "claude", project: null, transcript: "/t/s-1.jsonl", status: "done" as const };
+  const fired = (startedByRunner: boolean, job: string | null, event: "session-finished" | "session-status" = "session-finished"): string[] =>
+    hooked(jobs, sessionFiring(event, { ...session, startedByRunner, job }, "/ws", null)).map((one) => one.id).sort();
+
+  it("every file is valid", () => {
+    expect(jobs.jobs.filter((entry) => !entry.valid)).toEqual([]);
+  });
+
+  it("a session the person started fires the hooks that take Manual — the default", () => {
+    expect(fired(false, null)).toEqual(["both-script", "follower-two", "manual", "person-agent"]);
+  });
+
+  it("a session Runner started fires only the hooks that take Runner", () => {
+    expect(fired(true, "Plain")).toEqual(["both-script", "follower", "follower-two", "runner-script"]);
+  });
+
+  it("a session of an agent job that follows Runner's sessions fires no agent job: neither itself nor another that follows", () => {
+    expect(fired(true, "Follower")).toEqual(["both-script", "runner-script"]);
+    expect(fired(true, "Follower two")).toEqual(["both-script", "runner-script"]);
+  });
+
+  it("a session of an agent job the person's sessions fire, or of a job that follows nothing, still fires the followers", () => {
+    expect(fired(true, "Person agent")).toEqual(["both-script", "follower", "follower-two", "runner-script"]);
+    expect(fired(true, "A job that is gone")).toEqual(["both-script", "follower", "follower-two", "runner-script"]);
+    expect(fired(true, null)).toEqual(["both-script", "follower", "follower-two", "runner-script"]);
+  });
+
+  it("a status change fires whoever started the session", () => {
+    expect(fired(true, "Follower", "session-status")).toEqual(["status"]);
+    expect(fired(false, null, "session-status")).toEqual(["status"]);
+  });
+
+  it("the firing names the origin and, for Runner's, the job", () => {
+    expect(sessionFiring("session-finished", { ...session, startedByRunner: true, job: "Plain" }, null, null)).toMatchObject({ startedBy: "runner", startedByJob: "Plain" });
+    expect(sessionFiring("session-finished", { ...session, startedByRunner: false, job: null }, null, null)).toMatchObject({ startedBy: "manual" });
+    expect(sessionFiring("session-status", { ...session, startedByRunner: true, job: "Plain" }, null, null).startedBy).toBeUndefined();
   });
 });

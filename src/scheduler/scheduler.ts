@@ -582,12 +582,10 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
     await supervisor.pomadeEnded();
   };
 
-  /** An agent session finished, or its status changed: its hooks fire. A session Runner started
-   *  never fires "agent session finished" — its run's end would fire it, and a hook that runs an
-   *  agent would start the next (the loop guard). A status change always fires: it is the Owner's. */
+  /** An agent session finished, or its status changed: its hooks fire. Which jobs an event fires,
+   *  and the loop guard for sessions Runner started, are `hooked` (`hooks.ts`). */
   const sessionEvent = (event: "session-finished" | "session-status", session: SessionClosed | StatusChanged, how: string): void => {
     log(`agent session ${session.sessionId} (${session.agent}) ${event === "session-finished" ? "finished" : "status changed"}: ${how}`);
-    if (event === "session-finished" && session.startedByRunner) return;
     const name = session.project === null ? null : (projects.list().find((project) => project.id === session.project?.id)?.name ?? null);
     void runs.hook(sessionFiring(event, session, workspace(), name));
   };

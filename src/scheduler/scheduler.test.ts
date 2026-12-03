@@ -254,8 +254,11 @@ describe("scheduler", () => {
       status: "ok",
       value: { version: APP_VERSION, pid: process.pid, startedAt: "2026-11-17T08:00:00.000Z", lastTickAt: null, pomade: "disconnected" },
     });
-    expect(lines).toEqual(
-      expect.arrayContaining([`scheduler ${APP_VERSION} started (pid ${process.pid}, tick 1000 ms)`, "login: no login session acted on yet, and no keeper was running — the staged start begins; the login hooks run after the warm-up"]),
+    // The login decision is logged once the keeper has been looked at: under load, a moment after the start.
+    await vi.waitFor(() =>
+      expect(lines).toEqual(
+        expect.arrayContaining([`scheduler ${APP_VERSION} started (pid ${process.pid}, tick 1000 ms)`, "login: no login session acted on yet, and no keeper was running — the staged start begins; the login hooks run after the warm-up"]),
+      ),
     );
     expect((await stat(socketPath)).mode & 0o777).toBe(0o600);
   });
@@ -1042,7 +1045,7 @@ describe("scheduler and Pomade's hooks", () => {
         transcript: command.env?.POMADE_SESSION_TRANSCRIPT,
       }));
 
-  it("an agent session finished fires its hooks by project and agent, with the session in the run's environment — never one Runner started, whatever its reason", async () => {
+  it("an agent session finished fires its hooks by project and agent, with the session in the run's environment — never one Runner started unless the hook names Runner, whatever its reason", async () => {
     await writeFile(join(jobs, "lint.md"), script("Lint", "{ event: session-finished, project: alpha, agent: claude }"));
     await writeFile(join(jobs, "any-end.md"), script("Any end", "{ event: session-finished }"));
     await start();
@@ -1074,6 +1077,23 @@ describe("scheduler and Pomade's hooks", () => {
     const report = await (await frame(fake)).apps.call("pomade-runner", RUNS_LIST_METHOD);
     if (!isRunsReport(report)) throw new Error("no report");
     expect(report.active.find((run) => run.job === "lint")?.cause).toMatchObject({ kind: "hook", event: "session-finished", projectName: "Alpha" });
+  });
+
+  it("an agent session finished fires the hooks that take who started it: Runner's sessions the ones that name Runner, a resumed one too", async () => {
+    await writeFile(join(jobs, "person.md"), script("Person", "{ event: session-finished }"));
+    await writeFile(join(jobs, "runner.md"), script("Runner", "{ event: session-finished, started-by: [runner] }"));
+    await writeFile(join(jobs, "both.md"), script("Both", "{ event: session-finished, started-by: [manual, runner] }"));
+    await start();
+    await connect();
+    fake.emitEvent("pomade-agents:session.closed", sessionPayload({ sessionId: "s-person", reason: "exit" }));
+    await vi.waitFor(() => expect([sessionEnv("person").length, sessionEnv("both").length]).toEqual([1, 1]));
+    // A run's end, then its session resumed in a tab and closed: both are Runner's.
+    fake.emitEvent("pomade-agents:session.closed", sessionPayload({ sessionId: "s-run", startedByRunner: true, job: "Nightly", reason: "run-finished" }));
+    fake.emitEvent("pomade-agents:session.closed", sessionPayload({ sessionId: "s-run", startedByRunner: true, job: "Nightly", reason: "tab-closed" }));
+    await vi.waitFor(() => expect([sessionEnv("runner").length, sessionEnv("both").length]).toEqual([2, 3]));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(sessionEnv("person")).toHaveLength(1);
+    expect(sessionEnv("runner").map((env) => env.session)).toEqual(["s-run", "s-run"]);
   });
 
   it("a session's status changed fires the hooks on its new status, a session Runner started too", async () => {

@@ -6,7 +6,7 @@
 import { WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
 import { addDays, describeDate, describeSchedule, localDateOf, type Schedule } from "pomade-kit/schedule";
 
-import { SESSION_STATUS_WORDS, type Chain, type GitOperation, type Hook, type Job, type ServiceAction } from "./model";
+import { SESSION_STATUS_WORDS, STARTED_BY_WORDS, type Chain, type GitOperation, type Hook, type Job, type ServiceAction } from "./model";
 
 /** A git operation as the Git panel and the job form name it. */
 export const GIT_OPERATION_WORDS: Record<GitOperation, string> = { "commit-push": "Commit & push", pull: "Pull", push: "Push", fetch: "Fetch" };
@@ -23,13 +23,20 @@ const HOOK_TRIGGER_WORDS: Record<Hook["event"], (hook: Hook, names: WordNames) =
   "project-first-open": (hook, names) => `on first open of ${projectWords(hook.project, names)}`,
   "project-opened": (hook, names) => `whenever ${projectWords(hook.project, names)} is opened`,
   "project-created": () => "when a project is created",
-  "session-finished": (hook, names) => `after ${sessionWords(hook.agent, "an agent")} session finishes${inProject(hook.project, names)}`,
+  "session-finished": (hook, names) => `after ${sessionWords(hook.agent, "an agent")} session finishes${inProject(hook.project, names)}${startedByWords(hook.startedBy)}`,
   "session-status": (hook, names) => `when ${sessionWords(hook.agent, "a")} session is marked ${hook.status === null ? "any status" : SESSION_STATUS_WORDS[hook.status]}${inProject(hook.project, names)}`,
 };
 
 /** A hook in words: "at Mac login", "after a claude session finishes in Pomade". */
 export function hookWords(hook: Hook, names: WordNames = {}): string {
   return HOOK_TRIGGER_WORDS[hook.event](hook, names);
+}
+
+/** The origins an Agent session finished hook takes, when not the person's alone: " (started by
+ *  Runner)", " (started by you or Runner)". */
+export function startedByWords(startedBy: Hook["startedBy"]): string {
+  if (startedBy === null || (startedBy.length === 1 && startedBy[0] === "manual")) return "";
+  return ` (started by ${startedBy.map((one) => STARTED_BY_WORDS[one]).join(" or ")})`;
 }
 
 /** "a claude", "an agent" — an agent filter's article and id; `none` without one. */

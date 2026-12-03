@@ -59,6 +59,8 @@ test.describe("the agents' hooks in Pomade", () => {
     await writeFile(join(jobs, "analyzer.md"), script("Session Analyzer", 'echo "analyzing $POMADE_SESSION_ID"; cat "$POMADE_SESSION_TRANSCRIPT"', "{ event: session-status, status: done }"));
     await writeFile(join(jobs, "workspace-lint.md"), script("Workspace lint", 'echo "workspace lint $POMADE_SESSION_ID [$POMADE_PROJECT]"', `{ event: session-finished, project: ${WORKSPACE_PROJECT_ID} }`));
     await writeFile(join(jobs, "nightly.md"), `---\nkind: agent\nname: Nightly\nfolder: Projects/notes\nagent: claude\nschedule:\n  once: 2099-01-01 7:00\n---\nTidy the notes.\n`);
+    await writeFile(join(jobs, "runner-follower.md"), script("Runner follower", 'echo "followed $POMADE_SESSION_ID"', "{ event: session-finished, started-by: [runner] }"));
+    await writeFile(join(jobs, "relay.md"), `---\nkind: agent\nname: Relay\nfolder: Projects/notes\nagent: claude\nhook: { event: session-finished, started-by: [runner] }\noverlap: parallel\n---\nSummarize the last session.\n`);
     app = await electron.launch({ executablePath: pomade.runtime, args: [pomade.main], env: pomadeEnv(folders, { POMADE_DEV_APPS: `${DIST};${AGENTS_APP}`, HOME: user }) });
     const page = await app.firstWindow();
     await page.waitForURL("**/index.html");
@@ -177,5 +179,32 @@ test.describe("the agents' hooks in Pomade", () => {
     const [record] = await history("workspace-lint");
     expect(record?.lastLines.join("\n")).toContain("workspace lint s-ws []");
     expect(record?.state).toBe("done");
+  });
+
+  test("7 · started-by: [runner] fires for a session Runner started, a resumed one included; an agent job fired that way does not fire itself", async () => {
+    // Test 4's Nightly run: its end fired the jobs that follow Runner's sessions — and not Lint after session, whose hook takes the person's alone.
+    const [nightly] = await history("nightly");
+    const sessionId = nightly?.agent?.sessionId ?? "";
+    expect(sessionId).not.toBe("");
+    const followed = async (): Promise<string[]> => (await history("runner-follower")).map((each) => each.lastLines.join("\n").match(/followed (\S+)/)?.[1] ?? "");
+    await expect.poll(async () => (await followed()).filter((id) => id === sessionId).length, { timeout: 30_000 }).toBe(1);
+    const [first] = (await history("runner-follower")).filter((each) => each.lastLines.join("\n").includes(`followed ${sessionId}`));
+    expect(first && runTriggerWords(first)).toBe("hook: agent session finished");
+    // The same session resumed in a tab and closed is still Runner's.
+    await publish("session.closed", session({ sessionId, startedByRunner: true, job: "Nightly", reason: "tab-closed" }));
+    await expect.poll(async () => (await followed()).filter((id) => id === sessionId).length, { timeout: 30_000 }).toBe(2);
+
+    // Relay is an agent job that follows Runner's sessions: Nightly's end and the resumed tab's started it twice. Each of its own sessions' end — a Runner session — fires the script that follows, and no agent job: Relay is not started again.
+    await expect.poll(async () => (await history("relay")).length, { timeout: 60_000 }).toBe(2);
+    const relays = (await history("relay")).map((record) => record.agent?.sessionId ?? "");
+    expect(relays).not.toContain("");
+    for (const relaySession of relays) {
+      await expect.poll(() => scheduler?.output() ?? "", { timeout: 30_000 }).toContain(`agent session ${relaySession} (claude) finished: run-finished, started by Runner (Relay)`);
+      await expect.poll(async () => (await followed()).includes(relaySession), { timeout: 30_000 }).toBe(true);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(await history("relay")).toHaveLength(2);
+    expect((await history("relay")).every((record) => record.state === "done")).toBe(true);
+    expect(await followed()).toHaveLength(4);
   });
 });

@@ -84,6 +84,38 @@ describe("a script on a hook or a chain, made in the form", () => {
     });
   });
 
+  it("an Agent session finished hook's Started by: the person's alone is left out, any other pick is written in order, read back and valid", () => {
+    const base = setValue(setValue(newScript("Hook"), "trigger", "hook"), "hookEvent", "session-finished");
+    const text = (state: FormState): string => wouldBe(state, SNAPSHOT, PROJECTS).text;
+    expect(base.values.hookStartedBy).toEqual(["manual"]);
+    expect(text(base)).toContain("\nhook: { event: session-finished }\n");
+    const both = setValue(base, "hookStartedBy", ["runner", "manual"]);
+    expect(text(both)).toContain("\nhook: { event: session-finished, started-by: [manual, runner] }\n");
+    const runner = setValue(setValue(base, "hookAgent", "claude"), "hookStartedBy", ["runner"]);
+    expect(text(runner)).toContain("\nhook: { event: session-finished, agent: claude, started-by: [runner] }\n");
+    expect(formErrors(both, SNAPSHOT, PROJECTS)).toEqual([]);
+    expect(parseJobFile({ path: "hook.md", text: text(both) }).job).toMatchObject({ trigger: { kind: "hook", hook: { event: "session-finished", startedBy: ["manual", "runner"] } } });
+    // It belongs to this event alone.
+    expect(text(setValue(both, "hookEvent", "session-status"))).toContain("\nhook: { event: session-status, status: done }\n");
+    expect(text(setValue(both, "hookEvent", "project-created"))).toContain("\nhook: { event: project-created }\n");
+    // Read from a file, and rewritten alone when it changes.
+    const file = "---\nkind: script\nname: Lint\nfolder: .\ncommand: ./l.sh\nhook: { event: session-finished, started-by: [runner] } # all\n---\n";
+    const state = edit("lint.md", file);
+    expect(state.values.hookStartedBy).toEqual(["runner"]);
+    expect(fieldChanges(setValue(state, "command", "./x.sh"))).toEqual({ command: "./x.sh" });
+    expect(fieldChanges(setValue(state, "hookStartedBy", ["manual"]))).toEqual({ hook: { event: "session-finished" } });
+    expect(wouldBe(setValue(state, "hookStartedBy", ["manual", "runner"]), SNAPSHOT, PROJECTS).text).toContain("\nhook: { event: session-finished, started-by: [manual, runner] } # all\n");
+    expect(edit("lint.md", file.replace("started-by: [runner]", "agent: claude")).values.hookStartedBy).toEqual(["manual"]);
+  });
+
+  it("an Agent session finished hook says who started the sessions in its words, when not the person alone", () => {
+    const login = newScript("Login").values;
+    const finished = { ...login, hookEvent: "session-finished" };
+    expect(hookBoxWords(finished, SNAPSHOT, 2, PROJECTS).title).toBe("Runs after an agent session finishes");
+    expect(hookBoxWords({ ...finished, hookStartedBy: ["manual", "runner"] }, SNAPSHOT, 2, PROJECTS).title).toBe("Runs after an agent session finishes (started by you or Runner)");
+    expect(hookBoxWords({ ...finished, hookStartedBy: ["runner"], hookAgent: "claude" }, SNAPSHOT, 2, PROJECTS).title).toBe("Runs after a claude session finishes (started by Runner)");
+  });
+
   it("after another job: the job and the result in after:, as a hand-written chain has them", () => {
     let state = setValue(newScript("Cleanup"), "trigger", "chain");
     state = setValue(setValue(state, "chainJob", "backup"), "chainResult", "failed");

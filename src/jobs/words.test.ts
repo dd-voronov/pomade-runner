@@ -34,6 +34,8 @@ describe("a job's trigger in words", () => {
         "finished-f.md": script("hook: { event: session-finished, agent: claude, project: p1 }"),
         "status-f.md": script("hook: { event: session-status, status: done, agent: opus-coder }"),
         "status-skip.md": script("hook: { event: session-status, status: done-skip, project: p1 }"),
+        "finished-runner.md": script("hook: { event: session-finished, started-by: [runner] }"),
+        "finished-both.md": script("hook: { event: session-finished, agent: claude, started-by: [manual, runner] }"),
       }),
     ).toEqual({
       login: "at Mac login",
@@ -46,6 +48,8 @@ describe("a job's trigger in words", () => {
       "finished-f": "after a claude session finishes in p1",
       "status-f": "when an opus-coder session is marked Done",
       "status-skip": "when a session is marked Done–skip/Failed in p1",
+      "finished-runner": "after an agent session finishes (started by Runner)",
+      "finished-both": "after a claude session finishes (started by you or Runner)",
     });
   });
 

@@ -9,6 +9,7 @@ import { encodeJobId, jobIdFits, MAX_ENCODED_JOB_ID } from "../keeper/ids";
 import { fieldName, readJobDocument, type FieldPath, type JobDocument } from "./document";
 import {
   CHAIN_RESULTS,
+  DEFAULT_STARTED_BY,
   GIT_OPERATIONS,
   HOOK_EVENTS,
   HOOK_FILTERS,
@@ -19,6 +20,7 @@ import {
   SERVICE_ACTIONS,
   SERVICE_STARTS,
   SESSION_STATUSES,
+  STARTED_BY,
   workspacePath,
   type Chain,
   type GitOperation,
@@ -31,6 +33,7 @@ import {
   type RunPolicies,
   type ServiceAction,
   type ServiceStart,
+  type StartedBy,
   type Trigger,
 } from "./model";
 
@@ -305,7 +308,7 @@ function checkHook(c: FileCheck): Hook | null {
   const takes: readonly HookFilter[] = [...filters.required, ...filters.optional];
   for (const key of Object.keys(value)) {
     if (key === "event" || (takes as readonly string[]).includes(key)) continue;
-    if (key === "project" || key === "agent" || key === "status") {
+    if (key === "project" || key === "agent" || key === "status" || key === "started-by") {
       c.add(["hook", key], `the ${event} hook has no ${key} filter`, takes.length === 0 ? "remove it" : `remove it — this hook filters by ${listWords(takes)}`);
     } else {
       c.keys(["hook"], { [key]: value[key] }, ["event", ...takes], `the ${event} hook`);
@@ -331,7 +334,27 @@ function checkHook(c: FileCheck): Hook | null {
       if (status === null) ok = false;
     }
   }
-  return ok ? { event, project, agent, status } : null;
+  let startedBy: Hook["startedBy"] = null;
+  if (filters.optional.includes("started-by")) {
+    const picked = checkStartedBy(c, value["started-by"]);
+    if (picked === null) ok = false;
+    else startedBy = picked;
+  }
+  return ok ? { event, project, agent, status, startedBy } : null;
+}
+
+/** A hook's `started-by`: a list of who started the sessions it fires for; left out, the person's
+ *  alone. Read in `STARTED_BY`'s order, each once. */
+function checkStartedBy(c: FileCheck, raw: unknown): readonly StartedBy[] | null {
+  if (raw === undefined || raw === null) return DEFAULT_STARTED_BY;
+  const fix = `write started-by: [manual, runner] — ${listWords(STARTED_BY)}`;
+  const items: unknown[] = Array.isArray(raw) ? raw : [raw];
+  if (items.length === 0) {
+    c.add(["hook", "started-by"], "names no one", fix);
+    return null;
+  }
+  const picked = items.map((item, i) => c.oneOf(Array.isArray(raw) ? ["hook", "started-by", i] : ["hook", "started-by"], item, STARTED_BY));
+  return picked.includes(null) ? null : STARTED_BY.filter((one) => picked.includes(one));
 }
 
 function checkSchedule(c: FileCheck): { schedule: Schedule; words: string } | null {

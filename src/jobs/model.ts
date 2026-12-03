@@ -48,6 +48,17 @@ export type SessionStatus = (typeof SESSION_STATUSES)[number];
 /** A session status as the Agents app names it. */
 export const SESSION_STATUS_WORDS: Record<SessionStatus, string> = { active: "Active", "on-hold": "On hold", done: "Done", "done-skip": "Done–skip/Failed" };
 
+/** Who started an agent session: the person (`manual`), or a Runner agent job's run (`runner`). The
+ *  Agent session finished hook fires for the ones it names; a later origin joins the list. */
+export const STARTED_BY = ["manual", "runner"] as const;
+export type StartedBy = (typeof STARTED_BY)[number];
+
+/** An origin as a hook's sentence says it: "you" for the person. */
+export const STARTED_BY_WORDS: Record<StartedBy, string> = { manual: "you", runner: "Runner" };
+
+/** A session's origins a hook without `started-by` takes. */
+export const DEFAULT_STARTED_BY: readonly StartedBy[] = ["manual"];
+
 /** Which filters each hook event takes; `required` ones must be given. */
 export const HOOK_FILTERS: Record<HookEvent, { optional: readonly HookFilter[]; required: readonly HookFilter[] }> = {
   login: { optional: [], required: [] },
@@ -55,10 +66,10 @@ export const HOOK_FILTERS: Record<HookEvent, { optional: readonly HookFilter[]; 
   "project-first-open": { optional: ["project"], required: [] },
   "project-opened": { optional: ["project"], required: [] },
   "project-created": { optional: [], required: [] },
-  "session-finished": { optional: ["project", "agent"], required: [] },
+  "session-finished": { optional: ["project", "agent", "started-by"], required: [] },
   "session-status": { optional: ["project", "agent"], required: ["status"] },
 };
-export type HookFilter = "project" | "agent" | "status";
+export type HookFilter = "project" | "agent" | "status" | "started-by";
 
 export interface Hook {
   event: HookEvent;
@@ -68,6 +79,9 @@ export interface Hook {
   agent: string | null;
   /** `session-status` only. */
   status: SessionStatus | null;
+  /** `session-finished` only: who started the sessions it fires for, in `STARTED_BY`'s order;
+   *  `null` for any other event. */
+  startedBy: readonly StartedBy[] | null;
 }
 
 /** A chain: run when another job finishes. `job` is that job's id. */

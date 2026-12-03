@@ -12,6 +12,7 @@ import { readJobDocument } from "../../jobs/document";
 import { FIELD_ORDER, jobFileCandidates, newJobText, setJobFields, type FieldChanges, type FieldInput } from "../../jobs/edit";
 import {
   CHAIN_RESULTS,
+  DEFAULT_STARTED_BY,
   GIT_OPERATIONS,
   HOOK_EVENTS,
   HOOK_FILTERS,
@@ -22,6 +23,7 @@ import {
   OVERLAP_POLICIES,
   SERVICE_ACTIONS,
   SERVICE_STARTS,
+  STARTED_BY,
   type ChainResult,
   type GitOperation,
   type HookEvent,
@@ -80,6 +82,9 @@ export interface FormValues {
   hookProject: string;
   /** An agent session hook's agent filter, its roster id as written; empty is any agent. */
   hookAgent: string;
+  /** An Agent session finished hook's origins — who started the sessions it fires for — as
+   *  written (`manual` · `runner`); the person's alone when the file says none. */
+  hookStartedBy: readonly string[];
   /** A session status hook's status (`active` · `on-hold` · `done` · `done-skip`), as written. */
   hookStatus: string;
   /** A service: whether a chain acts on it (`after:`). */
@@ -209,7 +214,16 @@ function hookInput(values: FormValues): FieldInput {
   const event = values.hookEvent;
   const picked = (filter: HookFilter): string => (filter === "project" ? values.hookProject : filter === "agent" ? values.hookAgent : values.hookStatus).trim();
   const filters = HOOK_FILTER_ORDER.filter((filter) => isHookEvent(event) && [...HOOK_FILTERS[event].required, ...HOOK_FILTERS[event].optional].includes(filter) && picked(filter) !== "");
-  return { event, ...Object.fromEntries(filters.map((filter) => [filter, picked(filter)])) };
+  const startedBy = event === "session-finished" ? STARTED_BY.filter((one) => values.hookStartedBy.includes(one)) : DEFAULT_STARTED_BY;
+  // The person's alone is what a hook without `started-by` takes: the file leaves it out.
+  const written = startedBy.length === 1 && startedBy[0] === "manual" ? {} : { "started-by": startedBy };
+  return { event, ...Object.fromEntries(filters.map((filter) => [filter, picked(filter)])), ...written };
+}
+
+/** A hook's `started-by` as written, kept as text; the default when the file has none. */
+function readStartedBy(value: unknown): readonly string[] {
+  if (value === undefined || value === null) return DEFAULT_STARTED_BY;
+  return (Array.isArray(value) ? value : [value]).map((item) => asText(item).trim()).filter((item) => item !== "");
 }
 
 /** The order a hook's filters are written in: `{ event: session-status, status: done, project: p1, agent: claude }`. */
@@ -268,7 +282,7 @@ export interface FormState {
 }
 
 export function blankValues(kind: JobKind): FormValues {
-  return { kind, name: "", description: "", project: null, folder: "", enabled: true, command: "", start: "login", startProject: "", ready: "alive", port: "", url: "", trigger: "schedule", schedule: blankSchedule(), hookEvent: "login", hookProject: "", hookAgent: "", hookStatus: "done", serviceChain: false, chainJob: "", chainResult: "done", chainAction: "restart", worth: "next-run", worthAt: "12:00", timeLimit: "", operation: "commit-push", repos: [], agent: "claude", mode: "normal", prompt: "", ...kindDefaults(kind) };
+  return { kind, name: "", description: "", project: null, folder: "", enabled: true, command: "", start: "login", startProject: "", ready: "alive", port: "", url: "", trigger: "schedule", schedule: blankSchedule(), hookEvent: "login", hookProject: "", hookAgent: "", hookStartedBy: DEFAULT_STARTED_BY, hookStatus: "done", serviceChain: false, chainJob: "", chainResult: "done", chainAction: "restart", worth: "next-run", worthAt: "12:00", timeLimit: "", operation: "commit-push", repos: [], agent: "claude", mode: "normal", prompt: "", ...kindDefaults(kind) };
 }
 
 /** A new job's form. */
@@ -322,6 +336,7 @@ export function valuesFromText(text: string): FormValues | null {
     hookEvent: isMapping(hook) ? asText(hook.event).trim() : hook === undefined ? values.hookEvent : "",
     hookProject: isMapping(hook) ? asText(hook.project).trim() : "",
     hookAgent: isMapping(hook) ? asText(hook.agent).trim() : "",
+    hookStartedBy: isMapping(hook) ? readStartedBy(hook["started-by"]) : DEFAULT_STARTED_BY,
     hookStatus: isMapping(hook) && hook.status != null ? asText(hook.status).trim() : values.hookStatus,
     serviceChain: kind === "service" && after !== undefined,
     chainJob: isMapping(after) ? asText(after.job).trim() : "",
