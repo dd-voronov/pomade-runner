@@ -1,6 +1,6 @@
 {
   "name": "pomade-runner",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Runner — the Pomade app that runs services, scripts, git operations and agents on schedules and hooks",
   "private": true,
   "license": "MIT",
