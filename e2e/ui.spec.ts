@@ -4757,7 +4757,7 @@ test.describe("agent jobs", () => {
     await expect.poll(() => page.evaluate(() => window.fakeHost.openedAgentTabs)).toEqual([{ kind: "agent", tabId: expect.any(String) as unknown as string, projectId: "__workspace__", agentId: "claude", cwd: "", mode: "normal", sessionId: SESSION }]);
   });
 
-  test("a run waiting for you: the amber card with the prompt it waits at, Open at the prompt opens its terminal tab; its notice's route opens that tab and then the card", async ({ page }) => {
+  test("a run waiting for you: the amber card with the prompt it waits at, Open at the prompt opens its terminal tab", async ({ page }) => {
     const session = `run:morning-summary:${RUN}`;
     const waiting: ActiveRun = {
       ...done,
@@ -4792,13 +4792,6 @@ test.describe("agent jobs", () => {
     await dialog.getByRole("button", { name: "Open at the prompt" }).click();
     const attached = (): Promise<unknown[]> => page.evaluate(() => window.fakeHost.openedTabs.map((tab) => ("session" in tab ? tab.session : null)));
     await expect.poll(attached).toEqual([{ app: "pomade-runner", session }]);
-    await page.evaluate((route) => window.mounted.navigate(route), `prompt/morning-summary/${RUN}`);
-    await expect.poll(attached).toEqual([
-      { app: "pomade-runner", session },
-      { app: "pomade-runner", session },
-    ]);
-    await expect(app(page).getByTestId("tab-run")).toBeVisible();
-    await expect(app(page).getByTestId("run-result")).toHaveText("Waiting for you");
   });
 
   test("a failed agent run's card is red with the reason; a session the Agents app has no answer of yet says so", async ({ page }) => {

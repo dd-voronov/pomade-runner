@@ -94,6 +94,9 @@ export interface Sessions {
   forget(id: string): Promise<void>;
   /** Set a session's header actions; its attached tabs show them at once. */
   setActions(id: string, actions: SessionAction[]): Promise<void>;
+  /** Set a session's status — its attached tabs' header shows it in place of "Running" — or clear
+   *  it (`null`); the keeper clears it when the session ends. */
+  setStatus(id: string, status: string | null): Promise<void>;
   /** Called once for each session's end. */
   onExit(listener: (session: RunnerSession) => void): () => void;
   /** Run the keychain check in the keeper: a short session, read by its exit status, then
@@ -520,6 +523,12 @@ export function createSessions(options: SessionsOptions): Sessions {
 
     async setActions(id, actions) {
       const info = await connected().update(id, { actions });
+      const known = view.get(id);
+      if (known !== undefined) view.set(id, { ...known, info });
+    },
+
+    async setStatus(id, status) {
+      const info = await connected().update(id, { status });
       const known = view.get(id);
       if (known !== undefined) view.set(id, { ...known, info });
     },

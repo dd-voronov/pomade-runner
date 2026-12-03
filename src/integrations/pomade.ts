@@ -98,7 +98,7 @@ export interface RunnerOffer {
   services(): ServicesReport;
   /** Start, Stop or Restart a service (by its id or name). */
   serviceAction(verb: ServiceVerb, job: string): Promise<ServiceActionResult>;
-  /** Pomade's projects, read once Pomade is ready and again when one is created or renamed. */
+  /** Pomade's projects, read on connecting and again when one is created or renamed. */
   projects(projects: ProjectRecord[]): void;
   /** A header action clicked on an attached tab of one of Runner's sessions (`attachedTab.action`,
    *  which Pomade delivers only to the session's owner). */
@@ -137,9 +137,11 @@ export interface RunnerOffer {
   setSetting(field: SettingsField, value: SettingsValue): Promise<SettingsWriteResult>;
   /** Delete a job: a running service stopped first, then its file removed. */
   deleteJob(job: string): Promise<DeleteResult>;
-  /** Pomade restored its tabs (`pomade.ready`, sticky: heard at once when it already did), with the
-   *  project in front then; `null` for the Workspace project, or when it cannot be read. */
-  ready(active: ProjectRecord | null): void;
+  /** Pomade restored its tabs (`pomade.ready`, sticky: heard at once when it already did), with this
+   *  launch of Pomade's id (`startId`: new at every Pomade start, the same over reconnects) and the
+   *  project in front then; `null` for the Workspace project, or when it cannot be read. Heard once
+   *  Pomade's projects were read. */
+  ready(start: string, active: ProjectRecord | null): void;
   /** A project — not the Workspace project — became active for the first time since the workspace
    *  loaded (`project.opened`). */
   opened(project: ProjectRecord): void;
@@ -161,6 +163,13 @@ export function projectOf(payload: unknown): ProjectRecord | null {
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return null;
   const { id, kind, name, root } = payload as Record<string, unknown>;
   return kind === "project" && typeof id === "string" && typeof name === "string" && typeof root === "string" ? { id, name, root } : null;
+}
+
+/** The launch of Pomade a `pomade.ready` names (`startId`); `null` for a payload that is not one. */
+export function startOf(payload: unknown): string | null {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return null;
+  const { startId } = payload as Record<string, unknown>;
+  return typeof startId === "string" && startId !== "" ? startId : null;
 }
 
 /** The params of a call: a mapping, or `invalid-params` with what `method` takes. */
@@ -228,9 +237,10 @@ function historyParams(params: JsonValue): { job: string | null; before: string 
  * `runs.changed` or `settings.changed`.
  */
 export async function offerRunner(host: HostClient, offer: RunnerOffer): Promise<void> {
-  const reloadProjects = (): void => {
-    readProjects(host).then(offer.projects, (err: unknown) => offer.log(`cannot read Pomade's projects: ${String(err)}`));
-  };
+  const loadProjects = (): Promise<void> => readProjects(host).then(offer.projects, (err: unknown) => offer.log(`cannot read Pomade's projects: ${String(err)}`));
+  // `project.list` answers once Pomade's workspace is loaded, complete: read at once, it is what
+  // `pomade.ready` finds.
+  const listed = loadProjects();
   try {
     await host.api.serve({
       [JOBS_LIST_METHOD]: () => asJson(offer.jobs()),
@@ -312,11 +322,11 @@ export async function offerRunner(host: HostClient, offer: RunnerOffer): Promise
       }),
     });
     await host.events.subscribe("project.created", (payload) => {
-      reloadProjects();
+      void loadProjects();
       const project = projectOf(payload);
       if (project !== null) offer.created(project);
     });
-    await host.events.subscribe("project.renamed", reloadProjects);
+    await host.events.subscribe("project.renamed", () => void loadProjects());
     await host.events.subscribe("project.opened", (payload) => {
       const project = projectOf(payload);
       if (project !== null) offer.opened(project);
@@ -333,22 +343,21 @@ export async function offerRunner(host: HostClient, offer: RunnerOffer): Promise
       if (event === null) offer.log(`ignored a ${SESSION_STATUS_CHANGED_EVENT} that is not the Agents app's contract: ${JSON.stringify(payload)}`);
       else offer.statusChanged(event);
     });
-    // Pomade's projects are read once it is ready: before, its workspace may not be loaded, and the
-    // list it gives may miss projects.
-    await host.events.subscribe("pomade.ready", () => {
+    await host.events.subscribe("pomade.ready", (payload) => {
+      const start = startOf(payload);
+      if (start === null) {
+        offer.log(`ignored a pomade.ready that names no Pomade start: ${JSON.stringify(payload)}`);
+        return;
+      }
       void (async () => {
-        try {
-          offer.projects(await readProjects(host));
-        } catch (err) {
-          offer.log(`cannot read Pomade's projects: ${String(err)}`);
-        }
+        await listed;
         let active: ProjectRecord | null = null;
         try {
           active = projectOf(await host.project.getActive());
         } catch (err) {
           offer.log(`cannot read the project in front: ${String(err)}`);
         }
-        offer.ready(active);
+        offer.ready(start, active);
       })();
     });
     await host.events.publish(JOBS_CHANGED_EVENT);

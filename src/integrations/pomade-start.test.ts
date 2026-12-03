@@ -1,4 +1,4 @@
-// A Pomade start, named by its socket, and the start each workspace's Pomade started hooks fired for.
+// Whether Pomade runs, by its socket, and the Pomade launch each workspace's Pomade started hooks fired for.
 
 import { mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { stateFolderOf } from "../locations";
-import { pomadeStartOf, pomadeStarts } from "./pomade-start";
+import { pomadeRuns, pomadeStarts } from "./pomade-start";
 
 const listen = (path: string): Promise<Server> =>
   new Promise((resolve, reject) => {
@@ -29,40 +29,30 @@ describe("pomade start", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("names a Pomade start by its socket: the same while it runs, another once Pomade starts again", async () => {
+  it("tells Pomade runs by its socket answering: not before it listens, nor once it quit", async () => {
     const socket = join(dir, "pomade.sock");
     const env = { POMADE_SOCKET: socket };
-    expect(await pomadeStartOf(env)).toBeNull();
-    let server = await listen(socket);
-    const first = await pomadeStartOf(env);
-    expect(first).toMatch(/^\d+:\d+:\d+$/);
-    expect(await pomadeStartOf(env)).toBe(first);
-    // Pomade quits (the socket goes) and starts again.
+    expect(await pomadeRuns(env)).toBe(false);
+    const server = await listen(socket);
+    expect(await pomadeRuns(env)).toBe(true);
     await close(server);
     await unlink(socket).catch(() => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    server = await listen(socket);
-    const second = await pomadeStartOf(env);
-    expect(second).not.toBeNull();
-    expect(second).not.toBe(first);
-    await close(server);
+    expect(await pomadeRuns(env)).toBe(false);
   });
 
-  it("names no start for a socket nothing listens on: a crashed Pomade's left behind", async () => {
+  it("tells no Pomade for a socket nothing listens on: a crashed Pomade's left behind", async () => {
     const socket = join(dir, "stale.sock");
     const server = await listen(socket);
-    expect(await pomadeStartOf({ POMADE_SOCKET: socket })).not.toBeNull();
-    // Closing the server keeps no listener; a plain file where the socket was is no Pomade either.
     await close(server);
     await writeFile(socket, "");
-    expect(await pomadeStartOf({ POMADE_SOCKET: socket })).toBeNull();
+    expect(await pomadeRuns({ POMADE_SOCKET: socket })).toBe(false);
   });
 
   it("finds the socket in the host record when POMADE_SOCKET is not set", async () => {
     const socket = join(dir, "s.sock");
     const server = await listen(socket);
     await writeFile(join(dir, "host.json"), JSON.stringify({ socket, launch: { argv: ["/x"], env: {} } }));
-    expect(await pomadeStartOf({ POMADE_HOME: dir })).toBe(await pomadeStartOf({ POMADE_SOCKET: socket }));
+    expect(await pomadeRuns({ POMADE_HOME: dir })).toBe(true);
     await close(server);
   });
 

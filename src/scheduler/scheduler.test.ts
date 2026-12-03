@@ -148,6 +148,11 @@ function stubSessions(): StubSessions {
       if (known !== undefined) held.set(id, { ...known, info: { ...known.info, actions } });
       return Promise.resolve();
     },
+    setStatus(id, status) {
+      const known = held.get(id);
+      if (known !== undefined) held.set(id, { ...known, info: { ...known.info, status } });
+      return Promise.resolve();
+    },
     onExit(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -188,7 +193,7 @@ const supervision = { supervision: noStore, probe: () => Promise.resolve(false) 
 /** No Pomade to open: the scheduler's tests connect it themselves. */
 const noLaunch = (): Promise<LaunchResult> => Promise.resolve({ status: "failed", reason: "no Pomade in this test" });
 /** The Pomade start the tests run under. */
-const noStart = (): Promise<string | null> => Promise.resolve("start-1");
+const pomadeUp = (): Promise<boolean> => Promise.resolve(true);
 /** The same login session at every start: the first start, with none acted on yet, is a login. */
 const aLoginSession = (): Promise<LoginSession> => Promise.resolve({ status: "known", login: "session 1" });
 
@@ -224,7 +229,7 @@ describe("scheduler", () => {
       ...supervision,
       state: stateFolderOf(join(dir, "ud")),
       postNotice,
-      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession,
+      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeRuns: pomadeUp, loginSession: aLoginSession,
     });
     if (result.status !== "started") throw new Error(`not started: ${result.status}`);
     running.push(result.scheduler);
@@ -303,7 +308,7 @@ describe("scheduler", () => {
       ...supervision,
       state: stateFolderOf(join(dir, "ud")),
       postNotice,
-      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession,
+      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeRuns: pomadeUp, loginSession: aLoginSession,
     });
     expect(result).toEqual({ status: "already-running" });
     expect(second.refreshes).toBe(0);
@@ -365,7 +370,7 @@ describe("scheduler", () => {
 
   it("refuses a socket path macOS cannot bind", async () => {
     socketPath = join(dir, "x".repeat(120), "scheduler.sock");
-    const result = await startScheduler({ socketPath, clock: { now: () => now }, tickMs: 1000, log: () => undefined, linkPomade: () => ({ stop: () => undefined }), workspace: join(dir, "ws"), sessions, ...supervision, state: stateFolderOf(join(dir, "ud")), postNotice, pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession });
+    const result = await startScheduler({ socketPath, clock: { now: () => now }, tickMs: 1000, log: () => undefined, linkPomade: () => ({ stop: () => undefined }), workspace: join(dir, "ws"), sessions, ...supervision, state: stateFolderOf(join(dir, "ud")), postNotice, pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeRuns: pomadeUp, loginSession: aLoginSession });
     expect(result.status).toBe("failed");
   });
 
@@ -409,7 +414,7 @@ describe("scheduler and the job files", () => {
       ...supervision,
       state: stateFolderOf(join(dir, "ud")),
       postNotice,
-      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession,
+      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeRuns: pomadeUp, loginSession: aLoginSession,
     });
     if (result.status !== "started") throw new Error(`not started: ${result.status}`);
     running.push(result.scheduler);
@@ -624,7 +629,7 @@ describe("scheduler and runs", () => {
       sessions,
       ...supervision,
       postNotice: noticePoster(join(dir, "ud"), log),
-      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeStart: noStart, loginSession: aLoginSession,
+      pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeRuns: pomadeUp, loginSession: aLoginSession,
     });
     if (result.status !== "started") throw new Error(`not started: ${result.status}`);
     running.push(result.scheduler);
@@ -870,8 +875,8 @@ describe("scheduler and Pomade's hooks", () => {
   let sessions: StubSessions;
   let fake: FakeHost;
   let lines: string[];
-  /** The Pomade start the scheduler finds: a new value is a new Pomade start. */
-  let pomadeStart: string | null;
+  /** Whether Pomade's socket answers. */
+  let pomadeAnswers: boolean;
   /** The quit grace, short. */
   const QUIT_GRACE = 300;
   const running: Scheduler[] = [];
@@ -898,7 +903,7 @@ describe("scheduler and Pomade's hooks", () => {
       turns: new FakeTurns(),
       shell: "/bin/sh",
       launchPomade: noLaunch,
-      pomadeStart: () => Promise.resolve(pomadeStart),
+      pomadeRuns: () => Promise.resolve(pomadeAnswers),
       loginSession: aLoginSession,
       quitGraceMs: QUIT_GRACE,
     });
@@ -906,6 +911,17 @@ describe("scheduler and Pomade's hooks", () => {
     running.push(result.scheduler);
     return result.scheduler;
   }
+
+  /** A launch of Pomade, named by its `startId`, with the workspace's projects. */
+  const pomadeLaunch = (startId: string): FakeHost =>
+    createFakeHost({
+      manifest,
+      startId,
+      projects: [
+        { id: "alpha", name: "Alpha", root: "Projects/alpha" },
+        { id: "beta", name: "Beta", root: "Projects/beta" },
+      ],
+    });
 
   /** Pomade connects the scheduler, as a (re)connection does; it listens once it announced the jobs. */
   async function connect(): Promise<void> {
@@ -931,15 +947,9 @@ describe("scheduler and Pomade's hooks", () => {
     await writeFile(join(jobs, "init.md"), script("Init", "{ event: project-created }"));
     link = null;
     lines = [];
-    pomadeStart = "start-1";
+    pomadeAnswers = true;
     sessions = stubSessions();
-    fake = createFakeHost({
-      manifest,
-      projects: [
-        { id: "alpha", name: "Alpha", root: "Projects/alpha" },
-        { id: "beta", name: "Beta", root: "Projects/beta" },
-      ],
-    });
+    fake = pomadeLaunch("start-1");
   });
 
   afterEach(async () => {
@@ -966,17 +976,17 @@ describe("scheduler and Pomade's hooks", () => {
     await vi.waitFor(() => expect(lines).toContain("Pomade ready: the Pomade started hooks fired for this Pomade start already"));
     expect(started().map((run) => run.job)).toEqual(["updates"]);
 
-    // Pomade quit and started again.
-    pomadeStart = "start-2";
+    // Pomade quit and started again: a new launch.
+    fake = pomadeLaunch("start-2");
     link?.disconnected();
     await connect();
+    fake.ready();
     await vi.waitFor(() => expect(started().map((run) => run.job)).toEqual(["updates", "updates"]));
     await vi.waitFor(async () => expect(await readFile(join(dir, "ud/app-state/pomade-runner/pomade-started.json"), "utf8")).toBe(`${JSON.stringify({ fired: { [workspace]: "start-2" }, opened: { [workspace]: [] } }, null, 2)}\n`));
 
-    // A Pomade start that cannot be told fires nothing and says why.
-    pomadeStart = null;
+    // The same launch connected again fires nothing.
     await connect();
-    await vi.waitFor(() => expect(lines).toContain("Pomade ready: cannot tell which Pomade start this is — its socket is not found; the Pomade started hooks do not fire"));
+    await vi.waitFor(() => expect(lines.filter((line) => line === "Pomade ready: the Pomade started hooks fired for this Pomade start already")).toHaveLength(2));
     expect(started()).toHaveLength(2);
   });
 
@@ -1172,9 +1182,10 @@ describe("scheduler and Pomade's hooks", () => {
 
     // Pomade started anew: what was opened is forgotten — a new first-open service waits, Alpha's
     // open fires its hooks, the late one too.
-    pomadeStart = "start-2";
+    fake = pomadeLaunch("start-2");
     link?.disconnected();
     await connect();
+    fake.ready();
     await vi.waitFor(() => expect(lines.filter((line) => line === "Pomade started")).toHaveLength(2));
     await mkdir(join(jobs, "beta"));
     await writeFile(join(jobs, "beta/api.md"), "---\nkind: service\nname: Api\nproject: beta\nfolder: .\ncommand: ./api.sh\nstart: project-first-open\n---\n");
@@ -1212,7 +1223,7 @@ describe("scheduler and Pomade's hooks", () => {
     expect(started().filter((run) => run.job === "alpha-open")).toHaveLength(1);
   });
 
-  it("Pomade quit — the link dropped and no Pomade start found for the grace — stops the services that run with Pomade; a reconnect to the same start stops nothing; Start is refused while Pomade is closed; the next start starts them", async () => {
+  it("Pomade quit — the link dropped and Pomade's socket not answering for the grace — stops the services that run with Pomade; a reconnect to the same start stops nothing; Start is refused while Pomade is closed; the next start starts them", async () => {
     await writeFile(join(jobs, "watch.md"), "---\nkind: service\nname: Watch\nfolder: .\ncommand: ./watch.sh\nstart: pomade-started\n---\n");
     const socketPath = join(dir, "state", "scheduler.sock");
     await start();
@@ -1228,7 +1239,7 @@ describe("scheduler and Pomade's hooks", () => {
     expect(sessions.stopped).toEqual([]);
 
     // Pomade quits: its socket goes.
-    pomadeStart = null;
+    pomadeAnswers = false;
     link?.disconnected();
     await vi.waitFor(() => expect(sessions.stopped).toEqual([{ id: "svc:watch", reason: "stopped" }]));
     expect(lines).toContain("Pomade is not running: the services that run with it stop");
@@ -1237,7 +1248,8 @@ describe("scheduler and Pomade's hooks", () => {
     expect(await callScheduler(socketPath, "run", { job: "watch" })).toEqual({ status: "failed", code: "refused", message: 'cannot run "watch": "Watch" starts with Pomade; Pomade is not running' });
 
     // Pomade starts again.
-    pomadeStart = "start-2";
+    pomadeAnswers = true;
+    fake = pomadeLaunch("start-2");
     await connect();
     fake.ready();
     await vi.waitFor(() => expect(sessions.spawned.filter((spawn) => spawn.job === "watch")).toHaveLength(2));
@@ -1252,9 +1264,10 @@ describe("scheduler and Pomade's hooks", () => {
     await scheduler.stop();
     running.splice(0);
 
-    pomadeStart = "start-2";
+    fake = pomadeLaunch("start-2");
     await start();
     await connect();
+    fake.ready();
     await vi.waitFor(() => expect(sessions.stopped).toEqual([{ id: "svc:watch", reason: "stopped" }]));
     sessions.stoppedEnds("svc:watch");
     await vi.waitFor(() => expect(sessions.spawned.filter((spawn) => spawn.job === "watch")).toHaveLength(2));
@@ -1262,7 +1275,7 @@ describe("scheduler and Pomade's hooks", () => {
 
   it("a scheduler started while Pomade is closed finds it closed after the grace: a service that runs with Pomade waits for it", async () => {
     await writeFile(join(jobs, "watch.md"), "---\nkind: service\nname: Watch\nfolder: .\ncommand: ./watch.sh\nstart: pomade-started\n---\n");
-    pomadeStart = null;
+    pomadeAnswers = false;
     await start();
     await vi.waitFor(() => expect(lines).toContain("Pomade is not running: the services that run with it stop"));
     expect(await callScheduler(join(dir, "state", "scheduler.sock"), "services", null)).toMatchObject({ value: { services: [{ job: "watch", state: "waiting-for-pomade" }] } });

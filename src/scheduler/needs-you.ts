@@ -19,9 +19,10 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
-import type { NoticeParams } from "pomade-kit/protocol";
+import { WORKSPACE_PROJECT_ID, type NoticeParams } from "pomade-kit/protocol";
 
-import { promptRoute, runRoute } from "../integrations/runner-api";
+import { APP_ID } from "../app";
+import { runRoute } from "../integrations/runner-api";
 import { entryId, type JobsSnapshot, type Notify } from "../jobs/model";
 import type { ServicesReport, ServiceStatus } from "../keeper/model";
 import { needsYouRecordPath, type RecordsFolder } from "../locations";
@@ -157,6 +158,10 @@ export function missedNotice(run: ActiveRun): NoticeParams {
   };
 }
 
+/** What an agent run's attached tabs say while it waits for the person, whatever it waits at: the
+ *  session's status (at most 40 characters), in place of "Running" — the words of its card's pill. */
+export const WAITING_STATUS = "Waiting for you";
+
 /** What an agent run waits at, in words: a Needs-you item's detail. */
 export const WAIT_WORDS: Record<AgentWait["prompt"], string> = {
   permission: "waiting for approval",
@@ -177,10 +182,14 @@ const WAIT_NOTICES: Record<AgentWait["prompt"], { title: string; body: string }>
 };
 
 /** The notice for an agent run that waits for the person. Its click opens the run's terminal tab
- *  at the prompt. */
+ *  at the prompt, in its job's project — the Runner tab stays as it is. */
 export function waitingNotice(run: ActiveRun, prompt: AgentWait["prompt"]): NoticeParams {
   const words = WAIT_NOTICES[prompt];
-  return { title: `${run.name} ${words.title}`, body: words.body, action: { kind: "openApp", route: promptRoute(run.job, run.run) } };
+  const action: NoticeParams["action"] =
+    run.session === null
+      ? { kind: "openApp", route: runRoute(run.job, run.run) }
+      : { kind: "openAttached", session: { app: APP_ID, session: run.session }, title: run.name, projectId: run.project ?? WORKSPACE_PROJECT_ID };
+  return { title: `${run.name} ${words.title}`, body: words.body, action };
 }
 
 /** The notice for a run going longer than the long-run warning: it keeps going. */

@@ -24,8 +24,9 @@ app codes against is `../Pomade/docs/HOST-API.md`.
 
 ## Stack
 
-TypeScript (strict) everywhere, on `pomade-kit` (`github:dd-voronov/pomade-kit#v0.19.0`; the pinned
-tag is in `package.json`).
+TypeScript (strict) everywhere, on `pomade-kit` (`github:dd-voronov/pomade-kit#v0.25.0`; the pinned
+tag is in `package.json`). It runs in Pomade 0.3.9 or later: an older Pomade's `pomade.ready` names
+no start, and Runner never hears it ready.
 
 | Part | Built with | Why |
 |---|---|---|
@@ -188,13 +189,13 @@ dev link):
 | Platform (`pomade:E-028`) | always-on backend, commands, broker, launching Pomade |
 | Platform (`pomade:E-029`) | side panel and badge |
 | Platform (`pomade:E-030`) | projects, stable ids, repos (`git.read`: the names git jobs take), open file, folder picker |
-| Platform (`pomade:E-031`) | events: `pomade.ready`, `project.opened`, `project.created`, `project.renamed` (hooks, projects) |
-| Platform (`pomade:E-032`) | notices and the closed-Pomade queue |
+| Platform (`pomade:E-031`) | events: `pomade.ready` with its `startId` (`pomade:T-288`), `project.opened`, `project.created`, `project.renamed` (hooks, projects); `project.list`, complete once it answers (`pomade:T-288`) |
+| Platform (`pomade:E-032`) | notices and the closed-Pomade queue; the `openAttached` notice action (`pomade:T-286`) |
 | Platform (`pomade:E-033`) | Open session |
-| Platform (`pomade:E-034`) | attached terminals: the pane, `tabs.openAttached`, `attachedTab.action` |
+| Platform (`pomade:E-034`) | attached terminals: the pane, `tabs.openAttached`, `attachedTab.action`; a session's `status` in the tab's header (`pomade:T-286`) |
 | `pomade-git` (`pomade:E-042`) | git operations, structured results; a done pull's `commits` (`pomade:T-321`) |
 | Platform (`pomade:T-320`) | `git.reveal`: Open in Git on a failed repo (`git.read`) |
-| `pomade-kit` (v0.19.0) | SDK, schedule format, date phrases, agent scanners, the keeper library and attach protocol, the git runs contract |
+| `pomade-kit` (v0.25.0) | SDK, schedule format, date phrases, agent scanners, the keeper library and attach protocol, the git runs contract |
 | `pomade-agents` (`calls`) | `roster.list`, `roster.launchSpec`, `roster.projectsFor`, `sessions.lastMessage`, `sessions.find` (`src/integrations/agents.ts`); events B `session.closed` and C `session.statusChanged` (`src/integrations/agent-events.ts`, the agents' hooks) |
 
 **The scheduler's control socket.** The command reaches the scheduler over the scheduler's own
@@ -580,12 +581,13 @@ no agent: which agents get it is the person's choice, made by hand or in the Age
   or the scheduler was not listening does not exist: nothing catches it up.
   - **Pomade started** fires on the first `pomade.ready` of a Pomade start. The event is sticky — a
     scheduler that connects, or connects again, while the same Pomade runs hears it at once — so a
-    Pomade start is named by Pomade's socket: Pomade creates it at every start and removes it when it
-    quits, so its inode and birth time name the start. The start each workspace fired for is kept in
-    `pomade-started.json` in the state folder: a reconnect, a scheduler restarted or updated, fires
-    nothing again. A workspace switch starts the scheduler again on the new workspace, which fires
-    its own Pomade started hooks once for that Pomade start; switching back fires nothing. A socket
-    that cannot be found fires nothing, said in the log.
+    Pomade start is named by the `startId` it carries: Pomade's id of this launch, new at every
+    start, the same over reconnects (`host.info().startId` answers it too). The start each workspace
+    fired for is kept in `pomade-started.json` in the state folder: a reconnect, a scheduler
+    restarted or updated, fires nothing again. A workspace switch starts the scheduler again on the
+    new workspace, which fires its own Pomade started hooks once for that Pomade start; switching
+    back fires nothing. A `pomade.ready` that names no start (a Pomade older than 0.3.9) is not
+    heard: nothing fires.
   - **First open of a project** fires once per project and Pomade start, on `project.opened` for a
     project (not the Workspace project). The project in front at the first ready of a Pomade start
     counts as opened then — its own `project.opened` came right after `pomade.ready`, possibly
@@ -604,9 +606,9 @@ no agent: which agents get it is the person's choice, made by hand or in the Age
     the project in front.
   - **Project created** fires on `project.created`, with the new project; it is this workspace's
     from then on.
-  - Pomade's projects are read once Pomade is ready, and again on `project.created` and
-    `project.renamed`: before it is ready, its workspace may not be loaded, and its list may miss
-    projects.
+  - Pomade's projects are read as soon as the scheduler connects, and again on `project.created`
+    and `project.renamed`: `project.list` answers only once Pomade's workspace is loaded, complete.
+    The connection's `pomade.ready` is acted on once that first list is in.
 - **The Agents app's events** (`src/integrations/agent-events.ts`, `pomade.ts`, `scheduler.ts`) —
   `pomade-agents:session.closed` (B) and `pomade-agents:session.statusChanged` (C), subscribed in
   the manifest, as `../pomade-agents/docs/CONTRACTS.md` "Published events" defines them. Each
@@ -830,7 +832,12 @@ attaches at the keeper's socket directly and never calls Runner to do it:
   to Runner only — the scheduler subscribes while connected to Pomade and restarts or starts the
   service, as Restart and Start do;
 - a service's ended session stays in the keeper until the service is removed, so its tab, opened
-  again, shows its last output.
+  again, shows its last output;
+- an agent run's session carries the status "Waiting for you" while the run waits for you — any
+  wait, the not-started and consent waits included — so the tab's header says so in place of
+  "Running"; Runner sets it with the keeper's `update { status }` when the wait comes, clears it
+  (`status: null`) when the run goes on, and checks it every tick, so a keeper not connected at
+  that moment, or a restarted scheduler, catches up.
 
 **Services** (`src/keeper/supervisor.ts`). The scheduler supervises every service job: each tick,
 after it follows the keeper, it compares each service with its session and acts; each session end
@@ -853,8 +860,8 @@ the keeper reports updates the service's record.
 - **Where Pomade stands** (`PomadeState` in `supervisor.ts`, told by the scheduler): `running` once
   Pomade is ready on the current connection and its start is known; `closed` once Pomade quit;
   `unsure` in between — the scheduler just started, Pomade is starting, or the link dropped and the
-  quit grace is not over. **Pomade quit** = the link to Pomade dropped and no Pomade start is found
-  (`pomadeStartOf`: its socket gone, or nothing listening on it — a crashed Pomade's) for the quit
+  quit grace is not over. **Pomade quit** = the link to Pomade dropped and Pomade's socket does not
+  answer (`pomadeRuns`: the socket gone, or nothing listening on it — a crashed Pomade's) for the quit
   grace, 15 s on the scheduler's clock (`QUIT_GRACE_MS`, `POMADE_RUNNER_QUIT_GRACE_MS` in tests).
   A reconnect within it, to the same Pomade start, stops nothing. A scheduler starts with the link
   down: started while Pomade is closed, it finds Pomade quit after the grace; started while Pomade
@@ -1486,8 +1493,11 @@ The run lifecycle (`src/scheduler/runs.ts`) with what it hands to: the missed-ru
   - **An agent run waiting for you** (`waiting:<job>:<run>`) at a permission or trust prompt, or
     whose agent has not started working, is an item while it waits; it cannot be dismissed.
     Noticed when the wait begins: "<job> needs your approval" ("<job> has not started"), what it
-    waits at and that the time limit is paused; the notice opens the Runner tab
-    at `prompt/<job>/<run>`, which opens the run's terminal tab at the prompt. Action: Open at the
+    waits at and that the time limit is paused; the notice's action is `openAttached`: one click
+    opens the run's terminal tab at the prompt, in its job's project, and the Runner tab stays as
+    it is. While it waits, the run's session carries the status "Waiting for you"
+    (`WAITING_STATUS`), which the attached tab's header shows in place of "Running"; it is cleared
+    when the run goes on, and the keeper clears it when the session ends. Action: Open at the
     prompt (its terminal tab).
   - **A long-run warning** (`long-run:<job>:<run>`) is an item while its run runs, until dismissed;
     noticed once. Actions: Open · Stop (`runs.stop`) · Dismiss (`needsYou.dismiss`).
@@ -1746,9 +1756,7 @@ The run lifecycle (`src/scheduler/runs.ts`) with what it hands to: the missed-ru
 `jobs/<encoded job id>` Jobs at one job, its row marked and scrolled to (what a repo row's Scheduled
 line opens) · `history` · `history/missed` History with **Skipped & missed** on (what the count
 under the switch opens; `HISTORY_MISSED_ROUTE`) · `services` · `settings` · `run/<encoded job id>/<run id>` a run's result
-card, a dialog over History (what a run's notice opens) · `prompt/<encoded job id>/<run id>` a
-waiting run's notice: the run's terminal tab opens at the prompt, and the Runner tab goes to its
-card · `output/<encoded job id>/<run id>` its
+card, a dialog over History (what a run's notice opens) · `output/<encoded job id>/<run id>` its
 full output — the route of the run's output tab (below) · `new` the job form for a new job (what
 **New job** opens; `newRoute`), `new/<encoded project id>` for one that starts in that project · `edit/<encoded job id>` the job form editing a job (`editRoute`).
 An unknown route is Jobs. The tab follows Pomade's `route.changed`, and tells Pomade each route it

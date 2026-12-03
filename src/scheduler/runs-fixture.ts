@@ -106,6 +106,17 @@ export class FakeSessions implements Sessions {
     return Promise.reject(new Error("runs only"));
   }
 
+  /** Every status set, in order. */
+  readonly statuses: { id: string; status: string | null }[] = [];
+
+  setStatus(id: string, status: string | null): Promise<void> {
+    const session = this.sessions.get(id);
+    if (session === undefined) return Promise.reject(new Error(`no session ${id}`));
+    this.statuses.push({ id, status });
+    this.sessions.set(id, { ...session, info: { ...session.info, status } });
+    return Promise.resolve();
+  }
+
   onExit(): () => void {
     return () => undefined;
   }

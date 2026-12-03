@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { APP_TAB_KEY_RE, type GitRunOutput, type GitRunStep } from "pomade-kit/protocol";
 
-import { editRoute, jobsRoute, newRoute, outputRoute, outputTab, outputTabKey, parseRoute, promptRoute, runRoute } from "../integrations/runner-api";
+import { editRoute, jobsRoute, newRoute, outputRoute, outputTab, outputTabKey, parseRoute, runRoute } from "../integrations/runner-api";
 import { MAX_ENCODED_JOB_ID } from "../keeper/ids";
 import { chainEvent, clockTime, dayTime, durationWords, heldRowWords, hookCauseWords, isActiveRun, isHistoryPage, isMissedChoiceResult, isRunsReport, otherMissedRuns, parseRunRecord, pulledWords, runTriggerWords, runWords, type ActiveRun, type RunRecord } from "./model";
 
@@ -155,8 +155,6 @@ describe("routes", () => {
     expect(outputRoute("Café", "r1")).toBe("output/Caf_c3_a9/r1");
     expect(parseRoute(runRoute("blog/web", "20261117-120000-abcdef"))).toEqual({ view: "run", job: "blog/web", run: "20261117-120000-abcdef" });
     expect(parseRoute(outputRoute("Café", "r1"))).toEqual({ view: "output", job: "Café", run: "r1" });
-    expect(promptRoute("blog/web", "r1")).toBe("prompt/blog.web/r1");
-    expect(parseRoute(promptRoute("blog/web", "r1"))).toEqual({ view: "prompt", job: "blog/web", run: "r1" });
     expect(parseRoute("history")).toEqual({ view: "history", filter: null });
     expect(parseRoute("history/missed")).toEqual({ view: "history", filter: "missed" });
     expect(parseRoute("history/failed")).toEqual({ view: "jobs", job: null });

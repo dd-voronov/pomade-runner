@@ -10,8 +10,9 @@
 // is found by folder and start time; the fixture app hears `run.started` and `run.finished` with the
 // session and the started-by-Runner flag; the done card shows the last message, and Open session
 // resumes it in a Pomade agent tab. An agent that asks for permission waits for you — a notice, a
-// Needs-you card, the badge — and its notice, card and Running now row open its terminal tab at the
-// prompt; answered there, the run is done; a prompt that comes while the scheduler is down is read
+// Needs-you card, the badge — and its notice (Pomade's `openAttached`), card and Running now row open
+// its terminal tab at the prompt, its header saying "Waiting for you"; answered there, the status is
+// cleared and the run is done; a prompt that comes while the scheduler is down is read
 // from the session's screen when it is back. An agent stopped at a screen before it starts working
 // (the fake's login screen) waits for you once its time to start is up — its time limit paused —
 // and goes on once a choice is made there; one stopped at it never started a session, as its card
@@ -264,7 +265,7 @@ test.describe("agent runs in Pomade", () => {
     ]);
   });
 
-  test("2 · the agent asks for permission: the run waits for you with a notice, a Needs-you card and the badge; the notice, the card and the row open its tab at the prompt; answering it continues the run to done", async () => {
+  test("2 · the agent asks for permission: the run waits for you with a notice, a Needs-you card and the badge; the notice, the card and the row open its tab at the prompt, its header saying Waiting for you; answering it clears that and continues the run to done", async () => {
     // The early agent's failure is a Needs-you item of its own: dismissed, so the badge counts this run alone.
     const runner = await connectAs(manifest.id);
     try {
@@ -283,9 +284,14 @@ test.describe("agent runs in Pomade", () => {
     await expect(page.getByTestId(`strip-badge-${STRIP_KEY}`)).toHaveText("1");
     await shoot(page, "pomade-waiting-notice");
 
-    // The notice opens the run's terminal tab at the prompt.
+    // The notice opens the run's terminal tab at the prompt, itself (`openAttached`): its header says
+    // it waits for you.
     await page.getByTestId("notices-panel").locator('[data-testid="notice-row"][data-source="pomade-runner"]').filter({ hasText: "Tidy drafts needs your approval" }).click();
-    await closeTab(await atThePrompt());
+    const noticed = await atThePrompt();
+    await expect(page.getByTestId(`attached-title-${noticed}`)).toHaveText("Tidy drafts");
+    await expect(page.getByTestId(`attached-status-${noticed}`)).toHaveText("Waiting for you");
+    await shoot(page, "pomade-waiting-tab-status");
+    await closeTab(noticed);
 
     // Needs you's card: amber, "Open at the prompt".
     await page.getByTestId(`strip-${STRIP_KEY}`).click();
@@ -304,8 +310,12 @@ test.describe("agent runs in Pomade", () => {
     await row.click();
     const tabId = await atThePrompt();
     await shoot(page, "pomade-waiting-tab");
+    await expect(page.getByTestId(`attached-status-${tabId}`)).toHaveText("Waiting for you");
     await page.getByTestId(`attached-xterm-${tabId}`).click();
     await page.keyboard.press("1");
+    // Answered, the status is cleared: the header no longer says it waits.
+    await expect.poll(() => scheduler?.output() ?? "").toContain(`run tidy-drafts ${waiting?.run ?? ""}: its tab says "Running"`);
+    await expect(page.getByTestId(`attached-status-${tabId}`)).not.toHaveText("Waiting for you");
     await expect.poll(() => needsYou()).toEqual([]);
     await expect(page.getByTestId(`strip-badge-${STRIP_KEY}`)).toHaveCount(0);
     await expect.poll(async () => (await history("tidy-drafts")).length, { timeout: 30_000 }).toBe(1);

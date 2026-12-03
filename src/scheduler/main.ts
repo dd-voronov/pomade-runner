@@ -10,7 +10,7 @@ import { launchPomade, resolveWorkspace } from "pomade-kit/node";
 import { POMADE_ENV } from "pomade-kit/protocol";
 
 import { noticePoster } from "../integrations/notices";
-import { pomadeStartOf } from "../integrations/pomade-start";
+import { pomadeRuns } from "../integrations/pomade-start";
 import { linkPomade } from "../integrations/pomade";
 import { createAgentTurns, loginShell } from "../keeper/agent-turns";
 import { keychainCheckArgv } from "../keeper/keychain";
@@ -81,7 +81,7 @@ if (state === null || socketPath === null || userData === null) {
       skillSource: SKILL_SOURCE,
       turns: createAgentTurns({ socketPath: keeperSocket, log }),
       shell: loginShell(process.env),
-      pomadeStart: () => pomadeStartOf(process.env),
+      pomadeRuns: () => pomadeRuns(process.env),
       loginSession: () => loginSessionOf(process.env),
       quitGraceMs: quitGraceMs(process.env),
       notStartedMs: notStartedMs(process.env),

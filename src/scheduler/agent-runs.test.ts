@@ -28,6 +28,8 @@ import { DEFAULT_SETTINGS, type Settings } from "./settings";
 
 const agentFile = (extra = "", body = "Write my morning summary."): string => `---\nkind: agent\nname: Morning summary\nfolder: Projects/x\nagent: claude\n${extra}schedule:\n  daily: { at: 7:00 }\n---\n${body}\n`;
 
+/** A waiting run's notice action: it opens the run's terminal tab, in its job's project. */
+const opensTab = (session: string): NoticeParams["action"] => ({ kind: "openAttached", session: { app: "pomade-runner", session }, title: "Morning summary", projectId: "__workspace__" });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -576,7 +578,7 @@ describe("agent runs", () => {
     });
   });
 
-  it("waits for you at a permission prompt — a Needs-you item and one notice that opens it at the prompt — and goes on once answered", async () => {
+  it("waits for you at a permission prompt — a Needs-you item, one notice that opens its terminal tab, the tab saying \"Waiting for you\" — and goes on once answered", async () => {
     const run = await runNow();
     const session = run.session ?? "";
     minutes(2);
@@ -589,17 +591,24 @@ describe("agent runs", () => {
       {
         title: "Morning summary needs your approval",
         body: "The agent waits at a permission prompt. Open it to answer; the time limit is paused meanwhile.",
-        action: { kind: "openApp", route: `prompt/summary/${run.run}` },
+        action: opensTab(session),
       },
     ]);
-    // The same prompt read again — a resync, a restart — is the same wait: no second notice.
+    await vi.waitFor(() => expect(sessions.list()[0]?.info.status).toBe("Waiting for you"));
+    // The same prompt read again — a resync, a restart — is the same wait: no second notice, the status set once.
     turns.waits(session, "permission");
     await runs.tick();
     expect(notices).toHaveLength(1);
+    expect(sessions.statuses).toEqual([{ id: session, status: "Waiting for you" }]);
     minutes(5);
     turns.waits(session, null);
     await runs.tick();
     expect(runs.active()[0]?.agent).toMatchObject({ waiting: null, waitedMs: 5 * 60_000 });
+    await vi.waitFor(() => expect(sessions.list()[0]?.info.status).toBeNull());
+    expect(sessions.statuses).toEqual([
+      { id: session, status: "Waiting for you" },
+      { id: session, status: null },
+    ]);
     expect(runs.needsYou()).toEqual([]);
     expect(turns.typed).toEqual([]);
     turns.done(session);
@@ -622,7 +631,7 @@ describe("agent runs", () => {
       {
         title: "Morning summary asks you a question",
         body: "The agent asks you to pick an option. Open it to answer; the time limit is paused meanwhile.",
-        action: { kind: "openApp", route: `prompt/summary/${run.run}` },
+        action: opensTab(session),
       },
     ]);
     // The form's next question is the same wait: no second notice.
@@ -972,7 +981,7 @@ describe("agent runs", () => {
         {
           title: "Morning summary has not started",
           body: "The agent stopped at a screen before it began working. Look at its terminal; the time limit is paused meanwhile.",
-          action: { kind: "openApp", route: `prompt/summary/${run.run}` },
+          action: opensTab(session),
         },
       ]);
       // The screen shows no prompt — a snapshot, a resync: the agent still has not started.
@@ -1069,7 +1078,7 @@ describe("agent runs", () => {
           {
             title: "Morning summary needs your consent",
             body: 'Claude asks you to accept its Bypass Permissions mode for this agent profile, once. Open it and pick "Yes, I accept"; the time limit is paused meanwhile.',
-            action: { kind: "openApp", route: `prompt/summary/${run.run}` },
+            action: opensTab(session),
           },
         ]);
         minutes(3);

@@ -95,11 +95,14 @@ describe("Pomade opened for agent runs", () => {
     expect(await opener.open()).toEqual({ up: false, why: "Pomade could not be opened: this Pomade recorded no way to launch it (no host.json)" });
     launch = () => Promise.resolve({ status: "failed", reason: "Pomade did not become ready in time" });
     expect(await opener.open()).toEqual({ up: false, why: "Pomade could not be opened: Pomade did not become ready in time" });
+    // A dev Pomade with no built renderer exits at once: the launch fails fast, with its exit.
+    launch = () => Promise.resolve({ status: "failed", reason: "Pomade exited before Pomade was ready (code 1)" });
+    expect(await opener.open()).toEqual({ up: false, why: "Pomade could not be opened: Pomade exited before Pomade was ready (code 1)" });
     launch = () => Promise.resolve({ status: "rejected", reason: "unauthorized", hostApi: 1 });
     expect(await opener.open()).toEqual({ up: false, why: "Pomade refused Runner (unauthorized)" });
     launch = () => Promise.reject(new Error("spawn EACCES"));
     expect(await opener.open()).toEqual({ up: false, why: "Pomade could not be opened: spawn EACCES" });
-    expect(launches).toBe(4);
+    expect(launches).toBe(5);
     expect(opener.up()).toBe(false);
   });
 

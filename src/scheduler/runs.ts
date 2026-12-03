@@ -128,7 +128,7 @@ import {
   type SwitchPosition,
   type SwitchState,
 } from "./model";
-import { longRunNotice, loopNotice, missedNotice, waitingNotice, WAIT_WORDS } from "./needs-you";
+import { longRunNotice, loopNotice, missedNotice, waitingNotice, WAIT_WORDS, WAITING_STATUS } from "./needs-you";
 import { holds, planQueue } from "./queue";
 import type { Settings } from "./settings";
 import type { SwitchStore } from "./switch";
@@ -472,6 +472,8 @@ export function createRuns(options: RunsOptions): Runs {
   const followedSince = new Map<string, number>();
   /** By session: the rows of the screen its agent is stopped at, as its following last told them. */
   const promptLines = new Map<string, string[]>();
+  /** By session: the status being set on it, until the keeper answered. */
+  const statusSetting = new Map<string, string | null>();
   /** Whether Runner is opening Pomade for the agent runs that wait for it. */
   let opening = false;
   /** The run that made Runner launch Pomade, while it has not started: its tab opens once it does. */
@@ -1198,8 +1200,33 @@ export function createRuns(options: RunsOptions): Runs {
       log(`run ${job} ${id}: waiting for you — ${WAIT_WORDS[prompt]}`);
       if (wait === null) options.post(waitingNotice(run, prompt));
     }
+    showStatus(run);
     save();
     options.onChange();
+  }
+
+  /** An agent run's attached tabs say "Waiting for you" in place of "Running" while it waits for the
+   *  person, and "Running" again once it goes on: its session's status follows its wait. Set when the
+   *  wait comes or goes, and on every tick until the keeper's session says it — a keeper that was
+   *  not connected then, or a scheduler restarted, catches up. An ended session takes none. */
+  function showStatus(run: ActiveRun): void {
+    const id = run.session;
+    if (id === null || run.agent === null) return;
+    const want = run.agent.waiting === null ? null : WAITING_STATUS;
+    const session = sessions.list().find((candidate) => candidate.id === id);
+    if (session === undefined || session.info.exit !== null) return;
+    const shown = statusSetting.has(id) ? statusSetting.get(id) : (session.info.status ?? null);
+    if (shown === want) return;
+    statusSetting.set(id, want);
+    sessions
+      .setStatus(id, want)
+      .then(
+        () => log(`run ${run.job} ${run.run}: its tab says ${want === null ? '"Running"' : `"${want}"`}`),
+        (err: unknown) => log(`run ${run.job} ${run.run}: cannot set its tab's status — ${errorText(err)}`),
+      )
+      .finally(() => {
+        if (statusSetting.get(id) === want) statusSetting.delete(id);
+      });
   }
 
   /** An agent run's agent works: it has started, and a `not-started` wait ends. */
@@ -1334,6 +1361,7 @@ export function createRuns(options: RunsOptions): Runs {
       if (run.state !== "running" || run.agent === null || run.session === null) continue;
       follow(run, run.agent);
       waitIfNotStarted(run, run.agent, run.session, now().getTime());
+      showStatus(run);
       await lookUp(run, run.agent);
       if (run.agent.exitSentAt === null || run.agent.workedOn) continue;
       const deadline = exitDeadlines.get(run.session);

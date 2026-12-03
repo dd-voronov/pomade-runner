@@ -117,6 +117,10 @@ class FakeSessions implements Sessions {
     return Promise.reject(new Error("runs only"));
   }
 
+  setStatus(): Promise<void> {
+    return Promise.reject(new Error("runs only"));
+  }
+
   setActions(id: string, actions: SessionAction[]): Promise<void> {
     const session = this.sessions.get(id);
     if (session === undefined) return Promise.reject(new Error(`no session ${id}`));

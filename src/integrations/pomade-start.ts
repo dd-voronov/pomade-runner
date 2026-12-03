@@ -1,14 +1,13 @@
-// Which Pomade start this is, whether a workspace's "Pomade started" hooks fired for it, and which of
-// its projects were opened since (docs/ARCHITECTURE.md "Firing hooks"). `pomade.ready` is sticky — a
-// scheduler that connects, or connects again, while the same Pomade runs hears it at once — so the
-// event alone does not say Pomade just started. A Pomade start is named by its socket: Pomade
-// creates it at every start and removes it when it quits, so the file's inode and birth time differ
-// from one start to the next; a socket left by a Pomade that crashed answers no connection, and
-// names no start. The start each workspace fired for, and the projects opened in it, are
-// kept in `pomade-started.json` in Runner's state folder: a scheduler restarted while Pomade runs
-// fires nothing again, and knows which projects were opened.
+// Which Pomade launch a workspace's "Pomade started" hooks fired for, and which of its projects were
+// opened since (docs/ARCHITECTURE.md "Firing hooks"). `pomade.ready` is sticky — a scheduler that
+// connects, or connects again, while the same Pomade runs hears it at once — so the event alone does
+// not say Pomade just started; its `startId` names the launch: new at every Pomade start, the same
+// over reconnects. The launch each workspace fired for, and the projects opened in it, are kept in
+// `pomade-started.json` in Runner's state folder: a scheduler restarted while Pomade runs fires
+// nothing again, and knows which projects were opened. Whether Pomade runs at all, with Runner's
+// link to it down, is told by its socket answering.
 
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { dirname } from "node:path";
 
@@ -36,22 +35,16 @@ function answers(path: string): Promise<boolean> {
   });
 }
 
-/** The running Pomade's start, named by its socket file; `null` when the socket is not found or
- *  nothing listens on it. */
-export async function pomadeStartOf(env: Env): Promise<string | null> {
+/** Whether Pomade runs: its socket is found and answers. A socket left by a Pomade that crashed
+ *  answers no connection. */
+export async function pomadeRuns(env: Env): Promise<boolean> {
   const socket = env[POMADE_ENV.socket] || readHostRecord(env)?.socket;
-  if (socket === undefined) return null;
-  try {
-    const found = await stat(socket);
-    return (await answers(socket)) ? `${found.dev}:${found.ino}:${Math.round(found.birthtimeMs)}` : null;
-  } catch {
-    return null;
-  }
+  return socket === undefined ? false : answers(socket);
 }
 
 export interface PomadeStarts {
-  /** Whether `start` is new for `workspace`: `true` once, then it is kept as fired — with no project
-   *  opened in it yet. */
+  /** Whether the Pomade launch `start` (its `startId`) is new for `workspace`: `true` once, then it
+   *  is kept as fired — with no project opened in it yet. */
   firstReady(workspace: string, start: string): Promise<boolean>;
   /** The projects opened in `workspace` since `start`, as kept; none for a start not kept. */
   opened(workspace: string, start: string): Promise<string[]>;

@@ -105,9 +105,8 @@ export interface SchedulerOptions {
   turns: AgentTurns;
   /** The user's login shell: agent runs run their line in it. */
   shell: string;
-  /** The running Pomade's start (`pomadeStartOf`); `null` when it cannot be told, or Pomade does
-   *  not run. */
-  pomadeStart(): Promise<string | null>;
+  /** Whether Pomade runs (`pomadeRuns`): its socket answers. */
+  pomadeRuns(): Promise<boolean>;
   /** The Mac's login session now (`loginSessionOf`): a start at another one than the scheduler last
    *  acted on is a login. */
   loginSession(): Promise<LoginSession>;
@@ -191,9 +190,9 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
   /** The projects opened since this Pomade start, kept with the start so a scheduler restarted while
    *  the same Pomade runs knows them. */
   let opened = new Set<string>();
-  /** The Pomade start this connection's ready named: `undefined` until then, `null` when it cannot
-   *  be told (what is opened is then this scheduler's alone). Opens heard before are held till then. */
-  let thisStart: string | null | undefined;
+  /** The Pomade launch this connection's ready named (`startId`): `undefined` until then. Opens heard
+   *  before are held till then. */
+  let thisStart: string | undefined;
   let heldOpens: ProjectRecord[] = [];
   /** Where Pomade stands for the services that run with it. */
   let pomadeState: PomadeState = "unsure";
@@ -487,14 +486,7 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
    *  the project in front counts as opened — its own `project.opened` came before this scheduler
    *  was listening, or comes now and fires nothing twice. A ready heard again while the same
    *  Pomade runs (a reconnect, a restarted scheduler, a workspace switch back) fires nothing. */
-  const pomadeReady = async (client: HostClient, active: ProjectRecord | null): Promise<void> => {
-    const start = await options.pomadeStart();
-    if (host !== client) return;
-    if (start === null) {
-      log("Pomade ready: cannot tell which Pomade start this is — its socket is not found; the Pomade started hooks do not fire");
-      startKnown(null, null);
-      return;
-    }
+  const pomadeReady = async (client: HostClient, start: string, active: ProjectRecord | null): Promise<void> => {
     if (!(await starts.firstReady(workspace(), start))) {
       const kept = await starts.opened(workspace(), start);
       if (host !== client) return;
@@ -513,11 +505,11 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
     frontChanged(active, true);
   };
 
-  /** The connection's Pomade start is known, and what was kept as opened in it (`null`: only what
-   *  this scheduler heard): the services follow it, and the opens held till now count. A ready
-   *  heard again for the start already known adds to what is opened. */
-  const startKnown = (start: string | null, kept: readonly string[] | null): void => {
-    if (kept !== null) opened = thisStart === start ? new Set([...opened, ...kept]) : new Set(kept);
+  /** The connection's Pomade start is known, and what was kept as opened in it: the services follow
+   *  it, and the opens held till now count. A ready heard again for the start already known adds to
+   *  what is opened. */
+  const startKnown = (start: string, kept: readonly string[]): void => {
+    opened = thisStart === start ? new Set([...opened, ...kept]) : new Set(kept);
     thisStart = start;
     pomadeState = "running";
     void supervisor.tick();
@@ -541,7 +533,7 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
       return;
     }
     opened.add(project.id);
-    if (thisStart !== null) void starts.open(workspace(), thisStart, project.id);
+    void starts.open(workspace(), thisStart, project.id);
     log(`project ${project.name} (${project.id}) opened for the first time since Pomade started`);
     void supervisor.firstOpen(project.id);
     void runs.hook(projectFiring("project-first-open", project, workspace()));
@@ -567,15 +559,15 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
     frontChanged(project, thisStart !== undefined && inFront !== undefined && (project?.id ?? null) !== inFront);
   };
 
-  /** Whether Pomade quit: the link has been down for the quit grace and no Pomade start is found.
+  /** Whether Pomade quit: the link has been down for the quit grace and Pomade's socket answers not.
    *  Then the services that run with it stop, and what was opened is forgotten. */
   const linked = (): boolean => host !== null;
   const checkQuit = async (): Promise<void> => {
     if (host !== null || pomadeState === "closed" || droppedAt === null) return;
     if (clock.now().getTime() - droppedAt < quitGraceMs) return;
-    const found = await options.pomadeStart();
+    const up = await options.pomadeRuns();
     // A connection made while the socket was looked at is Pomade, back.
-    if (found !== null || linked()) return;
+    if (up || linked()) return;
     pomadeState = "closed";
     opened = new Set();
     log("Pomade is not running: the services that run with it stop");
@@ -633,11 +625,11 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
         environment: () => readEnvironment(options.workspace, skill),
         setSetting: settings.write,
         deleteJob: removeJob,
-        ready: (active) => {
+        ready: (start, active) => {
           if (host !== client) return;
           ready = true;
           showBadge(needsYou.items().length);
-          void pomadeReady(client, active);
+          void pomadeReady(client, start, active);
         },
         opened: (project) => {
           if (host === client) projectOpened(project);

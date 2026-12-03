@@ -2,7 +2,8 @@
 // app (`POMADE_REPO`) in test mode on a temp workspace, user data and home, with the built `dist/`
 // dev-linked; the scheduler started the way the login item starts it (see `pomade.spec.ts`). A
 // project created runs its hook with the project in the environment; Pomade started fires once per
-// Pomade start — a restart of Pomade fires it again, a restart of the scheduler does not; the first
+// Pomade launch — named by Pomade's start id: a restart of Pomade fires it again, a restart of the
+// scheduler does not; the first
 // open of a project runs its job and starts its service, a second open does nothing; a project
 // moved keeps its jobs listed and firing, its sub-folder and folders following it. A first-open
 // service made in the job form after its project's open starts at once, one of a project not opened
@@ -139,6 +140,19 @@ test.describe("Pomade's hooks in Pomade", () => {
     }
   }
 
+  /** This launch of Pomade's id (`host.info().startId`), and the launch the workspace's Pomade
+   *  started hooks fired for, as Runner keeps it. */
+  async function launches(): Promise<{ pomade: string; fired: string | undefined }> {
+    const runner = await connectAsRunner();
+    try {
+      const { startId } = await runner.info();
+      const kept = JSON.parse(await readFile(join(folders.userData, "app-state", manifest.id, "pomade-started.json"), "utf8")) as { fired: Record<string, string> };
+      return { pomade: startId, fired: Object.values(kept.fired)[0] };
+    } finally {
+      runner.close();
+    }
+  }
+
   /** The attached tabs in the Workspace scope, by id. */
   function attachedTabIds(): Promise<string[]> {
     return page.evaluate((project) => {
@@ -190,6 +204,9 @@ test.describe("Pomade's hooks in Pomade", () => {
     const running = await startTheScheduler();
     await expect.poll(() => printed("updates")).toEqual(["updates"]);
     expect((await history("updates"))[0]).toMatchObject({ trigger: "hook", cause: { kind: "hook", event: "pomade-started" } });
+    // Fired for this launch of Pomade, by its start id.
+    const launch = await launches();
+    expect(launch.fired).toBe(launch.pomade);
 
     running.child.kill("SIGTERM");
     expect(await running.exited).toBe(0);
@@ -359,6 +376,7 @@ test.describe("Pomade's hooks in Pomade", () => {
     const running = scheduler;
     const dash = (await service("shop-2/dash"))?.session?.info.pid ?? 0;
     expect(alive(dash)).toBe(true);
+    const before = await launches();
     await app?.close();
     app = null;
     await expect.poll(() => running?.output() ?? "").toContain("Pomade went away; reconnecting");
@@ -368,6 +386,10 @@ test.describe("Pomade's hooks in Pomade", () => {
     await expect.poll(async () => (await service("shop-2/dash"))?.state).toBe("waiting-for-pomade");
     await launchPomade();
     await expect.poll(() => printed("updates")).toEqual(["updates", "updates"]);
+    // A new launch, with a new start id: the hooks fired for it.
+    const after = await launches();
+    expect(after.pomade).not.toBe(before.pomade);
+    expect(after.fired).toBe(after.pomade);
     await expect.poll(async () => (await service("shop-2/dash"))?.state).toBe("waiting");
     // A new Pomade start: the moved project's first open fires its job again and starts its service.
     await store("setActiveProject", SHOP);
