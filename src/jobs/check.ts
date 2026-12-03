@@ -3,7 +3,7 @@
 // Pomade's projects are known, project ids and the sub-folder each project job sits in. The one
 // validator the scheduler, the `pomade-runner check` command and the UI share. Pure.
 
-import { baseName } from "pomade-kit/protocol";
+import { baseName, WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
 
 import { closest, parseJobFile, type JobFileInput, type ParsedJobFile } from "./parse";
 import { JOBS_FOLDER, type JobEntry, type JobError, type JobsSnapshot, type ProjectRecord } from "./model";
@@ -94,7 +94,9 @@ function checkProjects(files: readonly ParsedJobFile[], projects: readonly Proje
         add(file, file.project.line, "project", `the job belongs to ${project.name}, whose jobs sit in ${JOBS_FOLDER}/${folder}/`, `move the file to ${JOBS_FOLDER}/${folder}/${baseName(file.path)}, or fix project:`);
       }
     }
-    if (file.hookProject !== null && !byId.has(file.hookProject.value)) {
+    // An agent session hook's Only in project may name the Workspace: its sessions have no project.
+    const workspaceSessions = file.hookProject !== null && file.hookProject.value === WORKSPACE_PROJECT_ID && (file.hookProject.event === "session-finished" || file.hookProject.event === "session-status");
+    if (file.hookProject !== null && !workspaceSessions && !byId.has(file.hookProject.value)) {
       add(file, file.hookProject.line, "hook.project", `Pomade has no project with the id ${file.hookProject.value}`, listFix);
     }
     if (file.startProject !== null && !byId.has(file.startProject.value)) {

@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import { connectSocket } from "pomade-kit/node";
-import type { JsonValue } from "pomade-kit/protocol";
+import { WORKSPACE_PROJECT_ID, type JsonValue } from "pomade-kit/protocol";
 
 import manifest from "../app/manifest.json" with { type: "json" };
 import { callScheduler } from "../src/scheduler/control/client";
@@ -57,6 +57,7 @@ test.describe("the agents' hooks in Pomade", () => {
     await writeFile(join(folders.workspace, "Apps/pomade-runner/settings.yaml"), "warm-up: 0m\n");
     await writeFile(join(jobs, "lint.md"), script("Lint after session", 'echo "lint $POMADE_SESSION_ID $POMADE_AGENT $POMADE_PROJECT $POMADE_PROJECT_PATH $POMADE_SESSION_STATUS $POMADE_SESSION_TRANSCRIPT"', "{ event: session-finished, agent: claude }"));
     await writeFile(join(jobs, "analyzer.md"), script("Session Analyzer", 'echo "analyzing $POMADE_SESSION_ID"; cat "$POMADE_SESSION_TRANSCRIPT"', "{ event: session-status, status: done }"));
+    await writeFile(join(jobs, "workspace-lint.md"), script("Workspace lint", 'echo "workspace lint $POMADE_SESSION_ID [$POMADE_PROJECT]"', `{ event: session-finished, project: ${WORKSPACE_PROJECT_ID} }`));
     await writeFile(join(jobs, "nightly.md"), `---\nkind: agent\nname: Nightly\nfolder: Projects/notes\nagent: claude\nschedule:\n  once: 2099-01-01 7:00\n---\nTidy the notes.\n`);
     app = await electron.launch({ executablePath: pomade.runtime, args: [pomade.main], env: pomadeEnv(folders, { POMADE_DEV_APPS: `${DIST};${AGENTS_APP}`, HOME: user }) });
     const page = await app.firstWindow();
@@ -166,6 +167,15 @@ test.describe("the agents' hooks in Pomade", () => {
     const [record] = await history("analyzer");
     expect(record?.lastLines.join("\n")).toContain('analyzing s-done\n{"type":"user","message":"fix the build"}');
     expect(record && runTriggerWords(record)).toBe("hook: session marked Done");
+    expect(record?.state).toBe("done");
+  });
+
+  test("6 · a session in the Workspace bucket fires the hook limited to the Workspace; a session in a project, tested above, did not", async () => {
+    expect(await history("workspace-lint")).toEqual([]);
+    await publish("session.closed", session({ sessionId: "s-ws", project: null, cwd: folders.workspace, reason: "exit" }));
+    await expect.poll(async () => (await history("workspace-lint")).length, { timeout: 30_000 }).toBe(1);
+    const [record] = await history("workspace-lint");
+    expect(record?.lastLines.join("\n")).toContain("workspace lint s-ws []");
     expect(record?.state).toBe("done");
   });
 });

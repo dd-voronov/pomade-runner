@@ -5,13 +5,15 @@
 
 import { join } from "node:path";
 
+import { WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
+
 import type { AgentJob, GitJob, HookEvent, JobsSnapshot, ProjectRecord, ScriptJob, SessionStatus } from "../jobs/model";
 
 /** One event, as the firing path takes it: what the filters look at, and the context its runs get
  *  in their environment. */
 export interface HookFiring {
   event: HookEvent;
-  /** The project's stable id; `null` when the event has none. */
+  /** The project's stable id; `null` when the event has none; a Workspace session's is `WORKSPACE_PROJECT_ID`. */
   project: string | null;
   /** The agent's roster id; `null` when the event has none. */
   agent: string | null;
@@ -49,7 +51,8 @@ export interface SessionOfEvent {
 }
 
 /** An agent session's event — it finished, or its status changed (to `session.status`): the
- *  project and agent filters look at the session's, the status filter at its new status; its runs
+ *  project and agent filters look at the session's (a Workspace session's project is
+ *  `WORKSPACE_PROJECT_ID`), the status filter at its new status; its runs
  *  get `POMADE_SESSION_ID`, `POMADE_AGENT`, `POMADE_SESSION_STATUS`, `POMADE_SESSION_TRANSCRIPT`
  *  and, in a project, `POMADE_PROJECT` and, with the workspace known, `POMADE_PROJECT_PATH`
  *  (absolute). `projectName` is the project's name as Runner last heard it. */
@@ -64,7 +67,7 @@ export function sessionFiring(event: "session-finished" | "session-status", sess
     context.POMADE_PROJECT = session.project.id;
     if (workspace !== null) context.POMADE_PROJECT_PATH = join(workspace, session.project.root);
   }
-  const firing: HookFiring = { event, project: session.project?.id ?? null, agent: session.agent, status: event === "session-status" ? session.status : null, context };
+  const firing: HookFiring = { event, project: session.project?.id ?? WORKSPACE_PROJECT_ID, agent: session.agent, status: event === "session-status" ? session.status : null, context };
   if (session.project !== null && projectName !== null) firing.projectName = projectName;
   return firing;
 }

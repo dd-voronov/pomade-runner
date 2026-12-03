@@ -7,6 +7,7 @@
 // changed in the file. Manually is a sentence and no controls. A service's chain is its own line (`ServiceChainLine`).
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
 import { addDays, localDateOf, WEEKDAYS, type MonthDay, type Nth, type Weekday } from "pomade-kit/schedule";
 
 import { JOBS_FOLDER, type ChainResult, type JobError } from "../../jobs/model";
@@ -165,6 +166,8 @@ function HookEditor(props: FormProps): React.JSX.Element {
               else {
                 set("trigger", "hook");
                 set("hookEvent", e.target.value);
+                // The Workspace is a pick of the agent session hooks only.
+                if (values.hookProject.trim() === WORKSPACE_PROJECT_ID && e.target.value !== "session-finished" && e.target.value !== "session-status") set("hookProject", "");
               }
             }}
           />
@@ -221,6 +224,7 @@ function SessionFilters({ host, state, set, projects }: FormProps): React.JSX.El
   const { values } = state;
   const roster = useRoster(host);
   const agent = values.hookAgent.trim();
+  const project = values.hookProject.trim();
   return (
     <div className={styles.subBox} data-testid="hook-box">
       {values.hookEvent === "session-status" && (
@@ -229,12 +233,12 @@ function SessionFilters({ host, state, set, projects }: FormProps): React.JSX.El
         </Field>
       )}
       <div className={styles.row}>
-        <Field label="Only in project">
+        <Field label="Only in project" help="hk.only-project">
           {(id) => (
             <Select
               id={id}
-              options={[{ value: "", label: "Any project" }, ...projectPicks(projects.records, values.hookProject.trim(), null)]}
-              value={values.hookProject.trim()}
+              options={[{ value: "", label: "Any project" }, { value: WORKSPACE_PROJECT_ID, label: "Workspace" }, ...projectPicks(projects.records, project === WORKSPACE_PROJECT_ID ? "" : project, null)]}
+              value={project}
               data-testid="hook-project"
               onChange={(e) => set("hookProject", e.target.value)}
             />

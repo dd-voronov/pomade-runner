@@ -328,7 +328,9 @@ Notes for humans and agents.
 - Hook filters by event: `project-first-open` and `project-opened` take `project` (none = any project);
   `session-finished` takes `project` and `agent`; `session-status` needs `status` (`active` ·
   `on-hold` · `done` · `done-skip`, the statuses of `pomade-agents`) and takes `project` and `agent`;
-  the other events take none.
+  the other events take none. On the two agent session hooks `project` may also be Pomade's
+  Workspace project id (`WORKSPACE_PROJECT_ID`, `__workspace__`): the hook then fires only for
+  sessions with no project.
 - A chain names an existing job, never itself and never a service (a service never finishes).
 
 **Repos of a git job** (`src/jobs/repo-entry.ts`). An entry of `git.repos` is what `pomade-git`
@@ -611,7 +613,8 @@ which agents get it is the person's choice, made by hand or in the Agents app.
   - **Session status changed to X** fires on C when its `status` is the event's `to`. It always
     fires, a session Runner started too: a status change is the Owner's.
   - Both filter on the session's project (its stable id; a session in the Workspace bucket has none,
-    so only a hook without a project filter takes it) and its agent (roster id).
+    and the scheduler gives it `WORKSPACE_PROJECT_ID`: a hook without a project filter takes it, so
+    does one with `project: __workspace__`, no other project filter does) and its agent (roster id).
 - A hook run has trigger `hook` and its event in `cause` (History: "hook: Mac login", "hook: first
   open of blog", "hook: agent session finished", "hook: session marked Done"; its card: "First
   open of blog"). It joins the queue and waits for the
@@ -1817,7 +1820,8 @@ policies show as one sentence, non-defaults in bold, until **Change**.
   Any project, then Pomade's projects by name (one the file names that Pomade lacks stays, by its
   id). The two agent session hooks pick, in a box under them, a status change's **Status** (the
   Agents app's statuses by its names, Done for a new hook), then **Only in project** (Any project
-  first) and **Only agent** (Any agent first, then the roster's ids; one the roster lacks stays,
+  first, then **Workspace** — the sessions with no project, written as the Workspace project id —
+  then Pomade's projects by name, with its (i)) and **Only agent** (Any agent first, then the roster's ids; one the roster lacks stays,
   with a red line under it); without the Agents app the box says so. A chain picks, in a box under
   it, the **Job** (every valid job but services and the job itself, by name; one the file names
   that is not among them stays, by its id) and **When it**: Is done · Fails · Finishes either way (the one result wording, `RESULT_WORDS` in `jobs/words.ts`, which the service's sentence, the line under the editor, Jobs and History also use; one help text explains the three and the ends that start nothing). Under them,

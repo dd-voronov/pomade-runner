@@ -93,8 +93,8 @@ export interface ParsedJobFile {
   project: { value: string; line: number } | null;
   /** A chain this job follows, as written. */
   after: { job: string; line: number } | null;
-  /** A hook's project filter, as written. */
-  hookProject: { value: string; line: number } | null;
+  /** A hook's project filter, as written, with the hook's event. */
+  hookProject: { value: string; line: number; event: string | null } | null;
   /** The project whose first open starts a service (`start-project`), as written. */
   startProject: { value: string; line: number } | null;
   /** Errors in this file alone. */
@@ -616,7 +616,7 @@ export function parseJobFile(input: JobFileInput): ParsedJobFile {
   if (chain !== null) parsed.after = { job: chain.chain.job, line: c.doc.line(["after", "job"]) };
   const hookValue = c.get("hook");
   if (isMapping(hookValue) && typeof hookValue.project === "string" && hookValue.project.trim() !== "") {
-    parsed.hookProject = { value: hookValue.project.trim(), line: c.doc.line(["hook", "project"]) };
+    parsed.hookProject = { value: hookValue.project.trim(), line: c.doc.line(["hook", "project"]), event: typeof hookValue.event === "string" ? hookValue.event : null };
   }
   if (kind === null) {
     parsed.errors.push(...c.errors);

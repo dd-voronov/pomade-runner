@@ -2,6 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 
+import { WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
+
 import { checkJobs } from "../jobs/check";
 import { hooked, LOGIN, POMADE_STARTED, projectFiring, sessionFiring, type HookFiring } from "./hooks";
 import { runTriggerWords } from "./model";
@@ -18,6 +20,8 @@ const snapshot = checkJobs(
     "first-p1.md": script("First p1", "{ event: project-first-open, project: p1 }"),
     "finished-any.md": script("Finished any", "{ event: session-finished }"),
     "finished-claude-p1.md": script("Finished claude p1", "{ event: session-finished, project: p1, agent: claude }"),
+    "finished-workspace.md": script("Finished workspace", `{ event: session-finished, project: ${WORKSPACE_PROJECT_ID} }`),
+    "status-done-workspace.md": script("Status done workspace", `{ event: session-status, status: done, project: ${WORKSPACE_PROJECT_ID} }`),
     "status-done.md": script("Status done", "{ event: session-status, status: done }"),
     "status-done-codex.md": script("Status done codex", "{ event: session-status, status: done, agent: codex }"),
     "scheduled.md": "---\nkind: script\nname: Scheduled\nfolder: .\ncommand: ./x.sh\nschedule:\n  daily: { at: 7:00 }\n---\n",
@@ -53,6 +57,13 @@ describe("hooks", () => {
     expect(event({ event: "session-finished", project: "p1", agent: "claude" })).toEqual(["finished-any", "finished-claude-p1"]);
     expect(event({ event: "session-finished", project: "p1", agent: "codex" })).toEqual(["finished-any"]);
     expect(event({ event: "session-finished", project: null, agent: "claude" })).toEqual(["finished-any"]);
+  });
+
+  it("an agent session hook's Workspace filter takes the sessions with no project and no session in a project", () => {
+    expect(event({ event: "session-finished", project: WORKSPACE_PROJECT_ID })).toEqual(["finished-any", "finished-workspace"]);
+    expect(event({ event: "session-finished", project: "p1" })).toEqual(["finished-any"]);
+    expect(event({ event: "session-status", status: "done", project: WORKSPACE_PROJECT_ID })).toEqual(["status-done-workspace", "status-done"]);
+    expect(event({ event: "session-status", status: "done", project: "p1" })).toEqual(["status-done"]);
   });
 
   it("a status hook fires on its status only", () => {
@@ -98,8 +109,9 @@ describe("hooks", () => {
     });
     expect(hooked(snapshot, finished).map((job) => job.id)).toEqual(["finished-any", "finished-claude-p1"]);
     const status = sessionFiring("session-status", { ...session, agent: "codex", project: null }, "/ws", null);
-    expect(status).toEqual({ event: "session-status", project: null, agent: "codex", status: "done", context: { POMADE_SESSION_ID: "s-1", POMADE_AGENT: "codex", POMADE_SESSION_STATUS: "done", POMADE_SESSION_TRANSCRIPT: "/t/s-1.jsonl" } });
-    expect(hooked(snapshot, status).map((job) => job.id)).toEqual(["status-done-codex", "status-done"]);
+    expect(status).toEqual({ event: "session-status", project: WORKSPACE_PROJECT_ID, agent: "codex", status: "done", context: { POMADE_SESSION_ID: "s-1", POMADE_AGENT: "codex", POMADE_SESSION_STATUS: "done", POMADE_SESSION_TRANSCRIPT: "/t/s-1.jsonl" } });
+    expect(hooked(snapshot, status).map((job) => job.id)).toEqual(["status-done-codex", "status-done-workspace", "status-done"]);
+    expect(hooked(snapshot, sessionFiring("session-finished", { ...session, project: null }, "/ws", null)).map((job) => job.id)).toEqual(["finished-any", "finished-workspace"]);
     expect(sessionFiring("session-status", session, null, null).context.POMADE_PROJECT_PATH).toBeUndefined();
     expect(sessionFiring("session-status", session, null, null).projectName).toBeUndefined();
   });

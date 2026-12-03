@@ -3,6 +3,7 @@
 // git-pull is done".
 // Pure.
 
+import { WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
 import { addDays, describeDate, describeSchedule, localDateOf, type Schedule } from "pomade-kit/schedule";
 
 import { SESSION_STATUS_WORDS, type Chain, type GitOperation, type Hook, type Job, type ServiceAction } from "./model";
@@ -41,9 +42,11 @@ function inProject(project: string | null, names: WordNames): string {
   return project === null ? "" : ` in ${projectWords(project, names)}`;
 }
 
-/** A project in words: its name when the caller knows it, else its id; "a project" for none. */
+/** A project in words: its name when the caller knows it, else its id; "a project" for none;
+ *  "Workspace" for the Workspace's id (an agent session hook's filter for sessions with no project). */
 function projectWords(project: string | null, names: WordNames): string {
-  return project === null ? "a project" : (names.project?.(project) ?? project);
+  if (project === null) return "a project";
+  return project === WORKSPACE_PROJECT_ID ? "Workspace" : (names.project?.(project) ?? project);
 }
 
 /** A chain's three results as every place says them — the forms, the line under the editor, Jobs and

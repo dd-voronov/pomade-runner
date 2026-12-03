@@ -5,6 +5,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { expect, test, type Browser, type FrameLocator, type Locator, type Page } from "@playwright/test";
+import { WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
 
 import manifest from "../app/manifest.json" with { type: "json" };
 import type { ServiceStatus } from "../src/keeper/model";
@@ -3307,13 +3308,19 @@ test.describe("the Script form and the schedule picker", () => {
     await expect(frame.getByTestId("hook-status")).toHaveCount(0);
     const project = frame.getByTestId("hook-project");
     const agent = frame.getByTestId("hook-agent");
-    await expect(project.locator("option")).toHaveText(["Any project", "Alpha"]);
+    await expect(project.locator("option")).toHaveText(["Any project", "Workspace", "Alpha"]);
     await expect(agent.locator("option")).toHaveText(["Any agent", "claude", "claude-editor", "claude-coder", "claude-pm", "codex"]);
     await expect(frame.getByTestId("hook-box").getByRole("combobox", { name: "Only in project" })).toBeVisible();
     await expect(frame.getByTestId("hook-box").getByRole("combobox", { name: "Only agent" })).toBeVisible();
     await expect(frame.getByTestId("hook-words")).toHaveText(`Runs after an agent session finishes${pomade}`);
     await frame.getByTestId("help-hk.session-finished").hover();
     await expect(frame.getByRole("tooltip")).toHaveText(HELP["hk.session-finished"].join(""));
+    await frame.getByTestId("help-hk.only-project").hover();
+    await expect(frame.getByRole("tooltip")).toHaveText(HELP["hk.only-project"].join(""));
+    await project.selectOption({ label: "Workspace" });
+    await expect(frame.getByTestId("hook-words")).toHaveText(`Runs after an agent session finishes in Workspace${pomade}`);
+    await frame.getByTestId("hook-words").hover();
+    await shoot(page, "tab-form-hook-session-finished-workspace");
     await project.selectOption({ label: "Alpha" });
     await agent.selectOption({ label: "claude" });
     await expect(frame.getByTestId("hook-words")).toHaveText(`Runs after a claude session finishes in Alpha${pomade}`);
@@ -3347,6 +3354,23 @@ test.describe("the Script form and the schedule picker", () => {
     await expect(app(page).getByTestId("hook-event")).toHaveValue("session-finished");
     await expect(app(page).getByTestId("hook-project")).toHaveValue("alpha");
     await expect(app(page).getByTestId("hook-agent")).toHaveValue("claude");
+
+    // The Workspace pick is saved with Pomade's Workspace id, read back, and said in Jobs.
+    frame = await newScript(page, "Workspace sessions");
+    await frame.getByTestId("trigger-choice").getByRole("button", { name: "When something happens" }).click();
+    await frame.getByTestId("hook-event").selectOption({ label: "Session status changed to…" });
+    await frame.getByTestId("hook-project").selectOption({ label: "Workspace" });
+    // Another event that takes a project does not carry the Workspace along.
+    await frame.getByTestId("hook-event").selectOption({ label: "Project opened (every time)" });
+    await expect(frame.getByTestId("hook-project").locator("option")).toHaveText(["Any project", "Alpha"]);
+    await expect(frame.getByTestId("hook-project")).toHaveValue("");
+    await frame.getByTestId("hook-event").selectOption({ label: "Session status changed to…" });
+    await frame.getByTestId("hook-project").selectOption({ label: "Workspace" });
+    expect(await create(page, "workspace-sessions")).toBe(`${header("Workspace sessions")}hook: { event: session-status, status: done, project: ${WORKSPACE_PROJECT_ID} }\n---\n`);
+    await expect(app(page).getByTestId("job-trigger").filter({ hasText: "in Workspace" })).toHaveText("when a session is marked Done in Workspace");
+    await page.evaluate(() => window.mounted.navigate("edit/workspace-sessions"));
+    await expect(app(page).getByTestId("hook-project")).toHaveValue(WORKSPACE_PROJECT_ID);
+    await expect(app(page).getByTestId("hook-project").locator("option")).toHaveText(["Any project", "Workspace", "Alpha"]);
   });
 
   test("T-014 · without the Agents app an agent session hook says so under its pickers, and keeps the file's agent", async ({ page }) => {

@@ -1,3 +1,4 @@
+import { WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
 import { describe, expect, it } from "vitest";
 
 import { checkJobAmong, checkJobs } from "./check";
@@ -355,6 +356,14 @@ describe("projects", () => {
 
   it("an unknown project in a hook", () => {
     expect(only({ "x.md": file("kind: script\nname: X\nfolder: .\ncommand: ./x.sh\nhook: { event: project-first-open, project: gone }") })).toMatchObject({ line: 6, field: "hook.project" });
+  });
+
+  it("the Workspace in an agent session hook's project filter is valid; on any other hook it is an unknown project", () => {
+    const hook = (event: string): ReturnType<typeof check> => check({ "x.md": file(`kind: script\nname: X\nfolder: .\ncommand: ./x.sh\nhook: { event: ${event}, ${event === "session-status" ? "status: done, " : ""}project: ${WORKSPACE_PROJECT_ID} }`) });
+    expect(hook("session-finished").jobs.every((entry) => entry.valid)).toBe(true);
+    expect(hook("session-status").jobs.every((entry) => entry.valid)).toBe(true);
+    const bad = hook("project-opened").jobs[0];
+    expect(bad?.valid === false && bad.invalid.errors[0]).toMatchObject({ field: "hook.project", problem: `Pomade has no project with the id ${WORKSPACE_PROJECT_ID}` });
   });
 
   it("an unknown start project", () => {

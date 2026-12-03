@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { checkJobs } from "./check";
+import { WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
 import { parseSchedule } from "pomade-kit/schedule";
 
 import { jobTriggerWords, scheduleWords } from "./words";
@@ -106,6 +107,11 @@ describe("a job's trigger in words", () => {
     expect(every).toBe("whenever One is opened");
     expect(any).toBe("whenever a project is opened");
     expect(later).toBe("from first open of One while Pomade is running");
+  });
+
+  it("an agent session hook for the Workspace's sessions says Workspace", () => {
+    const [entry] = checkJobs([{ path: "w.md", text: `---\nkind: script\nname: W\nfolder: .\ncommand: ./x.sh\nhook: { event: session-finished, agent: claude, project: ${WORKSPACE_PROJECT_ID} }\n---\n` }], { workspace: "/ws", projects: [] }).jobs;
+    expect(entry?.valid && jobTriggerWords(entry.job)).toBe("after a claude session finishes in Workspace");
   });
 });
 

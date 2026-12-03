@@ -1,3 +1,4 @@
+import { WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
 import { describe, expect, it } from "vitest";
 
 import { checkJobs } from "../../jobs/check";
@@ -137,6 +138,15 @@ describe("editing a script's hook or chain", () => {
     expect(fieldChanges(setValue(status, "hookStatus", "done"))).toEqual({ hook: { event: "session-status", status: "done" } });
   });
 
+  it("an agent session hook's Workspace pick is written with Pomade's Workspace id, read back, and valid", () => {
+    const state = setValue(edit("lint.md", SESSION), "hookProject", WORKSPACE_PROJECT_ID);
+    expect(fieldChanges(state)).toEqual({ hook: { event: "session-finished", project: WORKSPACE_PROJECT_ID, agent: "claude" } });
+    const written = wouldBe(state, SNAPSHOT, PROJECTS);
+    expect(written.text).toContain(`\nhook: { event: session-finished, project: ${WORKSPACE_PROJECT_ID}, agent: claude } # after claude\n`);
+    expect(edit("lint.md", written.text).values).toMatchObject({ hookEvent: "session-finished", hookProject: WORKSPACE_PROJECT_ID, hookAgent: "claude" });
+    expect(formErrors(state, SNAPSHOT, PROJECTS)).toEqual([]);
+  });
+
   it("to a schedule: the hook goes, the schedule comes", () => {
     const changes = fieldChanges(setValue(edit("scraper.md", FIRST_OPEN), "trigger", "schedule"));
     expect(Object.keys(changes)).toEqual(["schedule", "hook"]);
@@ -238,6 +248,7 @@ describe("triggerWords", () => {
     expect(hookBoxWords({ ...login, hookEvent: "project-first-open", hookProject: "p-gone" }, SNAPSHOT, 2, PROJECTS).title).toBe("Runs on first open of p-gone");
     expect(hookBoxWords({ ...login, hookEvent: "session-finished" }, SNAPSHOT, 2, PROJECTS)).toEqual({ title: "Runs after an agent session finishes", sub: pomade });
     expect(hookBoxWords({ ...login, hookEvent: "session-finished", hookAgent: "claude", hookProject: "p-blog", hookStatus: "on-hold" }, SNAPSHOT, 2, PROJECTS).title).toBe("Runs after a claude session finishes in blog");
+    expect(hookBoxWords({ ...login, hookEvent: "session-finished", hookProject: WORKSPACE_PROJECT_ID }, SNAPSHOT, 2, PROJECTS).title).toBe("Runs after an agent session finishes in Workspace");
     expect(hookBoxWords({ ...login, hookEvent: "session-status" }, SNAPSHOT, 2, PROJECTS)).toEqual({ title: "Runs when a session is marked Done", sub: pomade });
     expect(hookBoxWords({ ...login, hookEvent: "session-status", hookStatus: "on-hold", hookAgent: "opus", hookProject: "p-gone" }, SNAPSHOT, 2, PROJECTS).title).toBe("Runs when an opus session is marked On hold in p-gone");
     expect(hookBoxWords(login, SNAPSHOT, 2, PROJECTS)).toEqual({ title: "Runs at Mac login", sub: "Once per login, after the 2-minute warm-up." });
