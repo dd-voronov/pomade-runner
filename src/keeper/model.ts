@@ -130,7 +130,7 @@ export interface ServiceStatus {
   restarts: number;
   /** When it last crashed (epoch ms); `null` since the count last reset. */
   lastCrashAt: number | null;
-  /** `restarting`: when it starts again (epoch ms); else `null`. */
+  /** `restarting`: when it starts again (epoch ms); `waiting-for-pomade`: when its restart was due, a restart that waits for Pomade; else `null`. */
   retryAt: number | null;
   /** It runs with a command or folder other than its file's now: a restart applies the file. */
   needsRestart: boolean;

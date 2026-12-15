@@ -140,7 +140,12 @@ the keeper reports updates the service's record.
   is not running joins the staged start at once: at Pomade's start or at the open, and one made,
   enabled, or changed to that start or that project afterwards within a tick. While Pomade is not
   running it is `waiting-for-pomade` ("waiting for Pomade · starts when Pomade starts" or "· starts
-  on first open of blog") and Start is refused ("starts with Pomade; Pomade is not running") — its rows offer none;
+  on first open of blog") and Start is refused ("starts with Pomade; Pomade is not running" while
+  Pomade is closed or not connected, "…; Pomade is not ready yet" while connected to a Pomade not
+  ready) — its rows offer none;
+  a restart due after a crash waits too: `waiting-for-pomade` with its `retryAt` ("· restarts once
+  Pomade is ready"), logged once per wait ("service web: its restart waits — it starts with Pomade;
+  Pomade is not ready yet"), made at the first tick Pomade runs;
   with Pomade running, a first-open one before its project's open is `waiting` ("waiting for first
   open · starts on first open of blog"), and Start runs it until Pomade quits. **When Pomade
   quits** (`pomadeEnded`), every Pomade-bound service is stopped (reason `stopped`) and its record

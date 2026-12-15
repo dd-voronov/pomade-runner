@@ -238,7 +238,7 @@ function stateWords({ state, session, retryAt }: ServiceStatus): string {
     case "waiting":
       return "waits for its project to open";
     case "waiting-for-pomade":
-      return "waits for Pomade to start";
+      return retryAt === null ? "waits for Pomade to start" : "its restart waits for Pomade";
     case "disabled":
       return "disabled in its file";
     case "invalid":

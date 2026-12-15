@@ -23,6 +23,7 @@ import {
   createSupervisor,
   fileStore,
   NOT_WITH_POMADE,
+  POMADE_NOT_READY,
   REMOVED_GRACE_MS,
   RESET_UPTIME_MS,
   START_CAP_MS,
@@ -216,7 +217,7 @@ describe("service supervision", () => {
       store,
       startIsLogin: () => Promise.resolve(loginStart),
       probe: (ready) => new Promise((resolve) => probes.push({ ready, answer: resolve })),
-      pomade: () => ({ state: pomade, opened }),
+      pomade: () => ({ state: pomade, opened, linked: pomade !== "closed" }),
       onChange: (report) => reports.push(report),
       onEvent: (record, put) => {
         const at = events.findIndex((known) => known.run === record.run);
@@ -528,7 +529,7 @@ describe("service supervision", () => {
       load();
       await at(0);
       expect(states()).toEqual({ watch: "waiting-for-pomade", web: "starting" });
-      expect(await supervisor.start("watch")).toEqual({ ok: false, reason: `"Watch" ${NOT_WITH_POMADE}` });
+      expect(await supervisor.start("watch")).toEqual({ ok: false, reason: `"Watch" ${POMADE_NOT_READY}` });
       pomade = "running";
       await at(ALIVE_MS);
       await at(2 * ALIVE_MS);
@@ -546,6 +547,28 @@ describe("service supervision", () => {
       // The next Pomade start starts it again.
       pomade = "running";
       await at(61_000);
+      expect(sessions.starts("watch")).toBe(2);
+    });
+
+    it("a crash while Pomade is not ready: the restart waits for Pomade — shown and logged once, Start refused as not ready — and is made once Pomade runs", async () => {
+      files = { "watch.md": service("Watch", "start: pomade-started\n") };
+      load();
+      await at(0);
+      await at(ALIVE_MS);
+      expect(status("watch").state).toBe("running");
+
+      pomade = "unsure";
+      sessions.end("watch", "crashed");
+      await at(ALIVE_MS + 100);
+      await at(ALIVE_MS + 10_000);
+      await at(ALIVE_MS + 20_000);
+      expect(status("watch")).toMatchObject({ state: "waiting-for-pomade", retryAt: expect.any(Number) as number });
+      expect(lines.filter((line) => line.startsWith("service watch: its restart waits"))).toEqual([`service watch: its restart waits — it ${POMADE_NOT_READY}`]);
+      expect(await supervisor.start("watch")).toEqual({ ok: false, reason: `"Watch" ${POMADE_NOT_READY}` });
+      expect(sessions.starts("watch")).toBe(1);
+
+      pomade = "running";
+      await at(ALIVE_MS + 21_000);
       expect(sessions.starts("watch")).toBe(2);
     });
 

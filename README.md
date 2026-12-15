@@ -93,6 +93,12 @@ It builds Runner and runs `pomade apps install dist` (the `pomade` command of `P
 target is the **dev** Pomade. Updating Runner is the same command: Pomade swaps the installed copy
 and restarts the scheduler.
 
+First it asks the target Pomade, when it runs, for its version (`scripts/check-pomade.mjs`). One
+older than `engines.pomade` in `package.json` — a Pomade updated on disk and not reopened runs its
+old version — refuses the install: "Pomade 0.3.8 is running; this Runner needs Pomade 0.3.9 or later.
+Quit and reopen Pomade, then install again." A Pomade not running, or one never given Runner's key
+(a first install), is not asked.
+
 The install restarts the scheduler, which keeps a copy of the agent skill's folder at
 `<workspace>/<skills folder>/pomade-runner-jobs/` (the `skills-folder` setting, default
 `Knowledge/_skills/apps/`; Settings shows it). Runner gives the skill to no agent: link or copy it into

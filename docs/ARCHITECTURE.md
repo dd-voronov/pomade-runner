@@ -24,8 +24,11 @@ full — states, rules, numbers, files, invariants, tests and limits — is on i
 ## Stack
 
 TypeScript (strict) everywhere, on `pomade-kit` (`github:dd-voronov/pomade-kit#v0.25.0`; the pinned
-tag is in `package.json`). It runs in Pomade 0.3.9 or later: an older Pomade's `pomade.ready` names
-no start, and Runner never hears it ready.
+tag is in `package.json`). It is built for Pomade 0.3.9 or later (`engines.pomade` in
+`package.json`): `./install` refuses while an older Pomade runs, one updated on disk and not yet
+reopened. Met all the same — a Runner already installed — an older Pomade names no start
+(`host.info` has no `startId`): it counts as ready at once, and only the Pomade-started hooks are
+skipped.
 
 | Part | Built with | Why |
 |---|---|---|

@@ -103,14 +103,18 @@ export interface CrashWindow {
  *  Pomade is starting, or its link dropped and the quit grace is not over. */
 export type PomadeState = "running" | "closed" | "unsure";
 
-/** Pomade as supervision sees it: its state, and the projects opened since it started (ids). */
+/** Pomade as supervision sees it: its state, the projects opened since it started (ids), and
+ *  whether the scheduler is connected to it. */
 export interface PomadeView {
   state: PomadeState;
   opened: ReadonlySet<string>;
+  linked: boolean;
 }
 
-/** Why Start is refused for a Pomade-bound service while Pomade does not run. */
+/** Why Start is refused for a Pomade-bound service while Pomade is closed. */
 export const NOT_WITH_POMADE = "starts with Pomade; Pomade is not running";
+/** Why it is refused while the scheduler is connected to a Pomade not ready yet. */
+export const POMADE_NOT_READY = "starts with Pomade; Pomade is not ready yet";
 
 const freshRecord = (): SupervisionRecord => ({ hold: null, restarts: 0, lastCrashAt: null, crashes: [], retryAt: null, problem: null, window: null });
 
@@ -275,7 +279,7 @@ export interface Supervisor {
    *  start and none is starting within its 30 s. `false` before the first tick. */
   settled(): boolean;
   /** Start a service now, out of turn: clears its hold and its crash count. A Pomade-bound one is
-   *  refused while Pomade does not run (`NOT_WITH_POMADE`). */
+   *  refused while Pomade does not run (`NOT_WITH_POMADE`, `POMADE_NOT_READY`). */
   start(ref: string): Promise<ServiceActionResult>;
   /** Stop it as stopped by you: it stays stopped until Start. */
   stop(ref: string): Promise<ServiceActionResult>;
@@ -342,6 +346,8 @@ export function createSupervisor(options: SupervisorOptions): Supervisor {
   const released = new Map<string, number>();
   /** Services that ran before their project moved, due to start under their new id until they do. */
   const owed = new Set<string>();
+  /** Services whose due restart waits for Pomade, logged once per wait. */
+  const restartWaits = new Set<string>();
   let lane: Promise<unknown> = Promise.resolve();
   /** The tick asked for and not begun yet; a tick asked for meanwhile joins it. */
   let queuedTick: Promise<void> | null = null;
@@ -379,6 +385,11 @@ export function createSupervisor(options: SupervisorOptions): Supervisor {
   const save = (): void => store.save(records);
   /** Whether Pomade lets a service run: always for a `login` one, while Pomade runs for a bound one. */
   const pomadeLets = (service: ServiceJob): boolean => !pomadeBound(service.start) || options.pomade().state === "running";
+  /** Why a bound service may not start now. */
+  const pomadeRefusal = (): string => {
+    const { state, linked } = options.pomade();
+    return state === "closed" || !linked ? NOT_WITH_POMADE : POMADE_NOT_READY;
+  };
   /** Whether a service is due to start when it does not run and nothing holds it: at login; while
    *  Pomade runs; on its start project's open — at once when that project was opened already — or
    *  owed a start, as far as Pomade lets it run. */
@@ -450,6 +461,8 @@ export function createSupervisor(options: SupervisorOptions): Supervisor {
     if (record?.hold != null) return record.hold;
     if (live(entry.session) !== null) return isUp(entry) ? "running" : "starting";
     if (record?.retryAt != null && record.retryAt > at) return "restarting";
+    // A restart that is due waits for Pomade as a start does.
+    if (record?.retryAt != null && !pomadeLets(entry.service)) return "waiting-for-pomade";
     if (startsNow(entry.job, entry.service) || record?.retryAt != null) return "queued";
     return pomadeLets(entry.service) ? "waiting" : "waiting-for-pomade";
   }
@@ -469,7 +482,7 @@ export function createSupervisor(options: SupervisorOptions): Supervisor {
       session,
       restarts: record?.restarts ?? 0,
       lastCrashAt: record?.lastCrashAt ?? null,
-      retryAt: state === "restarting" ? (record?.retryAt ?? null) : null,
+      retryAt: state === "restarting" || state === "waiting-for-pomade" ? (record?.retryAt ?? null) : null,
       needsRestart,
       problem: record?.problem ?? null,
     };
@@ -784,8 +797,13 @@ export function createSupervisor(options: SupervisorOptions): Supervisor {
         due.push({ entry, service });
       } else if (record?.retryAt != null && pomadeLets(service)) {
         due.push({ entry, service });
+      } else if (record?.retryAt != null && !restartWaits.has(job)) {
+        restartWaits.add(job);
+        log(`service ${job}: its restart waits — it ${pomadeRefusal()}`);
       }
     }
+    // A restart that no longer waits — made, or let go — is logged again when it next waits.
+    for (const job of restartWaits) if (records.get(job)?.retryAt == null || due.some((one) => one.entry.job === job)) restartWaits.delete(job);
     // What is due no more forgets why it was; a lost session not due to start again stopped.
     for (const job of dueCauses.keys()) if (!due.some((one) => one.entry.job === job)) dueCauses.delete(job);
     for (const [job, stamp] of lost) {
@@ -850,7 +868,7 @@ export function createSupervisor(options: SupervisorOptions): Supervisor {
     const entry = entries().find((candidate) => candidate.job === service.id);
     if (entry === undefined) return { ok: false, reason: `no service "${ref}"` };
     if (live(entry.session) !== null) return { ok: false, reason: `"${service.name}" is running` };
-    if (!pomadeLets(service)) return { ok: false, reason: `"${service.name}" ${NOT_WITH_POMADE}` };
+    if (!pomadeLets(service)) return { ok: false, reason: `"${service.name}" ${pomadeRefusal()}` };
     const record = recordOf(service.id);
     const started = await spawn(entry, service, workspace, record);
     if (typeof started !== "string") {
@@ -1038,7 +1056,7 @@ export function createSupervisor(options: SupervisorOptions): Supervisor {
         if (!found.ok) return { result: "skipped", reason: found.reason };
         const { job: service, workspace } = found;
         if (!service.enabled) return { result: "skipped", reason: "its job is disabled" };
-        if (action !== "stop" && !pomadeLets(service)) return { result: "skipped", reason: NOT_WITH_POMADE };
+        if (action !== "stop" && !pomadeLets(service)) return { result: "skipped", reason: pomadeRefusal() };
         const entry = entries().find((candidate) => candidate.job === service.id);
         const running = entry !== undefined && live(entry.session) !== null;
         if (action === "restart" && !running) return { result: "skipped", reason: "it is not running" };

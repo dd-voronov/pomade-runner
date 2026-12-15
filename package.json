@@ -7,7 +7,8 @@
   "type": "module",
   "repository": "github:dd-voronov/pomade-runner",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22.18",
+    "pomade": ">=0.3.9"
   },
   "scripts": {
     "dev": "vite",

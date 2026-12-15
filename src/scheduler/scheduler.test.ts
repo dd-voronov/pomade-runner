@@ -1130,6 +1130,39 @@ describe("scheduler and Pomade's hooks", () => {
     expect(sessionEnv("analyze")).toHaveLength(10);
   });
 
+  it("a Pomade that names no start (older than 0.3.9) counts as ready at once: its services start, the project in front and later opens count once — also over a reconnect — a killed service restarts; the Pomade started hooks are skipped", async () => {
+    await mkdir(join(jobs, "alpha"));
+    await writeFile(join(jobs, "alpha/web.md"), "---\nkind: service\nname: Web\nproject: alpha\nfolder: .\ncommand: ./web.sh\nstart: project-first-open\n---\n");
+    await writeFile(join(jobs, "watch.md"), "---\nkind: service\nname: Watch\nfolder: .\ncommand: ./watch.sh\nstart: pomade-started\n---\n");
+    const services = (job: string): number => sessions.spawned.filter((spawn) => spawn.job === job).length;
+    const hookRuns = (job: string): number => started().filter((run) => run.job === job).length;
+    fake = pomadeLaunch("");
+    fake.setActiveProject("alpha");
+    await start();
+    await connect();
+    // No `fake.ready()`: a ready that names no start never reaches the app.
+    await vi.waitFor(() => expect(lines.some((line) => line.endsWith("names no Pomade start (older than 0.3.9): it counts as ready now; the Pomade started hooks are skipped"))).toBe(true));
+    await vi.waitFor(() => expect(services("watch")).toBe(1));
+    await vi.waitFor(() => expect(hookRuns("alpha-open")).toBe(1));
+    const ui = await frame(fake);
+    expect(await ui.apps.call("pomade-runner", SERVICES_LIST_METHOD)).toMatchObject({ openedProjects: ["alpha"] });
+    expect(((await ui.apps.call("pomade-runner", SERVICES_LIST_METHOD)) as { services: { job: string; state: string }[] }).services.find((one) => one.job === "alpha/web")?.state).not.toBe("waiting-for-pomade");
+    fake.emitEvent("project.opened", { id: "beta", kind: "project", name: "Beta", root: "Projects/beta" });
+    await vi.waitFor(() => expect(hookRuns("any-open")).toBe(2));
+
+    // A reconnect to it: what was opened still counts.
+    link?.disconnected();
+    await connect();
+    await vi.waitFor(() => expect(lines.filter((line) => line.includes("names no Pomade start"))).toHaveLength(2));
+    fake.emitEvent("project.opened", { id: "alpha", kind: "project", name: "Alpha", root: "Projects/alpha" });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect([hookRuns("alpha-open"), hookRuns("any-open"), hookRuns("updates")]).toEqual([1, 2, 0]);
+
+    // Its process killed: the service restarts.
+    sessions.exit("svc:watch", 143);
+    await vi.waitFor(() => expect(services("watch")).toBe(2), { timeout: 5000 });
+  });
+
   it("a service that starts on a project's first open starts then, not at login", async () => {
     await mkdir(join(jobs, "alpha"));
     await writeFile(join(jobs, "alpha/web.md"), "---\nkind: service\nname: Web\nproject: alpha\nfolder: .\ncommand: ./web.sh\nstart: project-first-open\n---\n");

@@ -7,6 +7,8 @@
 #   ./install --stable   into the stable Pomade — only on the Owner's explicit word
 #
 # POMADE_REPO is the Pomade checkout whose `pomade` command does the install (default ../Pomade).
+# The target Pomade, when it runs, must be at least `engines.pomade` (package.json): an older one
+# refuses the install until it is reopened.
 set -eu
 
 cd "$(dirname "$0")"
@@ -18,5 +20,7 @@ if [ ! -x "$pomade" ]; then
 fi
 
 [ -d node_modules ] || npm ci
+# A Pomade updated on disk runs its old version until it is reopened: refuse one too old.
+node scripts/check-pomade.mjs "$@"
 npm run build
 "$pomade" apps install "$@" dist

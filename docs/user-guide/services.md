@@ -72,9 +72,11 @@ An `On Mac startup` service is not touched; one you stopped stays stopped, over 
 until you press **Start**.
 
 While Pomade is closed a Pomade-bound service shows `waiting for Pomade`. **Start** is refused ("starts
-with Pomade; Pomade is not running") — the views offer none, the command is refused, and a chain's start
-or restart of it is skipped. A `While Pomade is running` service shows `waiting for Pomade` also between
-Pomade launching and being ready.
+with Pomade; Pomade is not running", or "…; Pomade is not ready yet" while it launches) — the views
+offer none, the command is refused, and a chain's start or restart of it is skipped. A `While Pomade is
+running` service shows `waiting for Pomade` also between Pomade launching and being ready. A crashed
+Pomade-bound service whose restart comes while Pomade is not ready shows `waiting for Pomade` ("restarts
+once Pomade is ready") and restarts once it is.
 
 ## Crashes
 
@@ -130,7 +132,7 @@ scrolled (the widths you set return in a wider tab).
 | `failed · gave up` | "crashed 5× in 1 min · today 11:20", or why the start failed |
 | `stopped by you` | when |
 | `waiting for first open` | "starts on first open of blog" |
-| `waiting for Pomade` | "starts when Pomade starts", or "starts on first open of blog" |
+| `waiting for Pomade` | "starts when Pomade starts", "starts on first open of blog", or "restarts once Pomade is ready" |
 | `disabled` | — |
 | `invalid` | "its file has errors" |
 

@@ -86,8 +86,12 @@ Detail of the [`scheduler`](scheduler.md) module: triggers. The summary is in
     fired for is kept in `pomade-started.json` in the state folder: a reconnect, a scheduler
     restarted or updated, fires nothing again. A workspace switch starts the scheduler again on the
     new workspace, which fires its own Pomade started hooks once for that Pomade start; switching
-    back fires nothing. A `pomade.ready` that names no start (a Pomade older than 0.3.9) is not
-    heard: nothing fires.
+    back fires nothing. A Pomade older than 0.3.9 names no start: its `host.info` has no `startId`
+    and its `pomade.ready` never reaches the app (`pomade-kit` drops a ready without one). Asked
+    at every connection, such a Pomade counts as ready at once: the services run with it, the
+    project in front and every later `project.opened` count as opens — kept in memory over
+    reconnects until the scheduler finds Pomade closed — and the Pomade-started hooks are skipped,
+    logged at each connection ("Pomade 0.3.8 names no Pomade start (older than 0.3.9): …").
   - **First open of a project** fires once per project and Pomade start, on `project.opened` for a
     project (not the Workspace project). The project in front at the first ready of a Pomade start
     counts as opened then — its own `project.opened` came right after `pomade.ready`, possibly

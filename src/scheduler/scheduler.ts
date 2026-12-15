@@ -179,7 +179,7 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
     store: options.supervision,
     startIsLogin: () => runs.startIsLogin(),
     probe: options.probe,
-    pomade: () => ({ state: pomadeState, opened }),
+    pomade: () => ({ state: pomadeState, opened, linked: host !== null }),
     onChange: () => publish(SERVICES_CHANGED_EVENT),
     // A service event lands in History; the frames ask for it again.
     onEvent: (record, put) => void (put ? history.put(record) : history.append(record)).then(() => publish(RUNS_CHANGED_EVENT)),
@@ -193,6 +193,8 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
   /** The Pomade launch this connection's ready named (`startId`): `undefined` until then. Opens heard
    *  before are held till then. */
   let thisStart: string | undefined;
+  /** `thisStart` for a Pomade that names no start (older than 0.3.9). */
+  const UNNAMED_START = "\0unnamed";
   let heldOpens: ProjectRecord[] = [];
   /** Where Pomade stands for the services that run with it. */
   let pomadeState: PomadeState = "unsure";
@@ -486,7 +488,17 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
    *  the project in front counts as opened — its own `project.opened` came before this scheduler
    *  was listening, or comes now and fires nothing twice. A ready heard again while the same
    *  Pomade runs (a reconnect, a restarted scheduler, a workspace switch back) fires nothing. */
-  const pomadeReady = async (client: HostClient, start: string, active: ProjectRecord | null): Promise<void> => {
+  const pomadeReady = async (client: HostClient, start: string | null, active: ProjectRecord | null): Promise<void> => {
+    if (start === null) {
+      // A Pomade that names no start (older than 0.3.9): it runs, and what was opened since the
+      // scheduler last found it closed counts; the Pomade started hooks cannot tell a start from a
+      // reconnect, so they are skipped.
+      if (host !== client) return;
+      startKnown(UNNAMED_START, [...opened]);
+      if (active !== null) projectOpened(active);
+      frontChanged(active, false);
+      return;
+    }
     if (!(await starts.firstReady(workspace(), start))) {
       const kept = await starts.opened(workspace(), start);
       if (host !== client) return;
@@ -533,7 +545,7 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
       return;
     }
     opened.add(project.id);
-    void starts.open(workspace(), thisStart, project.id);
+    if (thisStart !== UNNAMED_START) void starts.open(workspace(), thisStart, project.id);
     log(`project ${project.name} (${project.id}) opened for the first time since Pomade started`);
     void supervisor.firstOpen(project.id);
     void runs.hook(projectFiring("project-first-open", project, workspace()));

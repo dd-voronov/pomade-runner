@@ -33,8 +33,10 @@ describe("manifest.json", () => {
   it("lists in its api every method the scheduler serves, so Pomade lets the frames call each", async () => {
     let served: string[] = [];
     const logged: string[] = [];
-    // A host that records what is served, accepts every subscription and publish, and has no projects.
+    // A host that records what is served, accepts every subscription and publish, has no projects
+    // and names its start.
     const host = {
+      info: () => Promise.resolve({ pomadeVersion: "0.3.9", startId: "start-1" }),
       project: { list: () => Promise.resolve({ workspace: null, groups: [], projects: [] }) },
       api: {
         serve: (handlers: Record<string, unknown>) => {

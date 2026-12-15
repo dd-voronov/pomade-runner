@@ -155,6 +155,7 @@ export function serviceLook(status: ServiceStatus, ready: Readiness | null, now:
     case "waiting":
       return look("hollow", "waiting for first open", "st.svcwaiting", startsOn === null ? "starts on first open" : `starts on first open of ${startsOn}`);
     case "waiting-for-pomade":
+      if (status.retryAt !== null) return look("hollow", "waiting for Pomade", "st.svcwaitpomade", "restarts once Pomade is ready");
       return look("hollow", "waiting for Pomade", "st.svcwaitpomade", startsOn === null ? "starts when Pomade starts" : `starts on first open of ${startsOn}`);
     case "disabled":
       return look("hollow", "disabled", "st.disabled", "");

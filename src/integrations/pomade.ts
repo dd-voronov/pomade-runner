@@ -140,8 +140,10 @@ export interface RunnerOffer {
   /** Pomade restored its tabs (`pomade.ready`, sticky: heard at once when it already did), with this
    *  launch of Pomade's id (`startId`: new at every Pomade start, the same over reconnects) and the
    *  project in front then; `null` for the Workspace project, or when it cannot be read. Heard once
-   *  Pomade's projects were read. */
-  ready(start: string, active: ProjectRecord | null): void;
+   *  Pomade's projects were read. A Pomade older than 0.3.9 names no start: its `host.info` has no
+   *  `startId`, and its `pomade.ready` never reaches the app (the kit drops a ready without one), so
+   *  it counts as ready at once, with `start` `null`. */
+  ready(start: string | null, active: ProjectRecord | null): void;
   /** A project — not the Workspace project — became active for the first time since the workspace
    *  loaded (`project.opened`). */
   opened(project: ProjectRecord): void;
@@ -241,6 +243,30 @@ export async function offerRunner(host: HostClient, offer: RunnerOffer): Promise
   // `project.list` answers once Pomade's workspace is loaded, complete: read at once, it is what
   // `pomade.ready` finds.
   const listed = loadProjects();
+  /** The project in front, once Pomade's projects were read; `null` when it cannot be read. */
+  const inFront = async (): Promise<ProjectRecord | null> => {
+    await listed;
+    try {
+      return projectOf(await host.project.getActive());
+    } catch (err) {
+      offer.log(`cannot read the project in front: ${String(err)}`);
+      return null;
+    }
+  };
+  /** A Pomade older than 0.3.9 names no start (`host.info` has no `startId`): its ready never comes
+   *  through, so it counts as ready now. */
+  const namesNoStart = async (): Promise<void> => {
+    let info: { pomadeVersion?: unknown; startId?: unknown };
+    try {
+      info = await host.info();
+    } catch (err) {
+      offer.log(`cannot read Pomade's host info: ${String(err)}`);
+      return;
+    }
+    if (startOf(info) !== null) return;
+    offer.log(`Pomade ${String(info.pomadeVersion)} names no Pomade start (older than 0.3.9): it counts as ready now; the Pomade started hooks are skipped`);
+    offer.ready(null, await inFront());
+  };
   try {
     await host.api.serve({
       [JOBS_LIST_METHOD]: () => asJson(offer.jobs()),
@@ -349,17 +375,9 @@ export async function offerRunner(host: HostClient, offer: RunnerOffer): Promise
         offer.log(`ignored a pomade.ready that names no Pomade start: ${JSON.stringify(payload)}`);
         return;
       }
-      void (async () => {
-        await listed;
-        let active: ProjectRecord | null = null;
-        try {
-          active = projectOf(await host.project.getActive());
-        } catch (err) {
-          offer.log(`cannot read the project in front: ${String(err)}`);
-        }
-        offer.ready(start, active);
-      })();
+      void inFront().then((active) => offer.ready(start, active));
     });
+    void namesNoStart();
     await host.events.publish(JOBS_CHANGED_EVENT);
     await host.events.publish(SERVICES_CHANGED_EVENT);
     await host.events.publish(RUNS_CHANGED_EVENT);
