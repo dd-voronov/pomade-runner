@@ -387,8 +387,27 @@ export async function offerRunner(host: HostClient, offer: RunnerOffer): Promise
   }
 }
 
+/** Call `heard` when Runner's own event `event` has a subscriber on a new connection, and each time it
+ *  gains one after. Pomade tells of the first subscriber and of the last one gone: a second one
+ *  beside it is not told. */
+export async function hearSubscribers(host: HostClient, event: string, heard: () => void, log: (message: string) => void): Promise<void> {
+  const news: boolean[] = [];
+  host.events.onSubscribersChange((name, subscribed) => {
+    if (name !== event) return;
+    news.push(subscribed);
+    if (subscribed) heard();
+  });
+  try {
+    const subscribed = await host.events.hasSubscribers(event);
+    // A change told meanwhile is newer than the answer.
+    if (subscribed && news.length === 0) heard();
+  } catch (err) {
+    log(`cannot ask who listens to ${event}: ${String(err)}`);
+  }
+}
+
 /** Publish one of Runner's events: a change its frames ask again on (`jobs.changed`,
- *  `services.changed`, `runs.changed`, `settings.changed`), or a run's start or end with its payload. */
+ *  `services.changed`, `runs.changed`, `settings.changed`), or a run's start, wait or end with its payload. */
 export function announce(host: HostClient, event: string, log: (message: string) => void, payload?: unknown): void {
   host.events.publish(event, payload === undefined ? null : asJson(payload)).catch((err: unknown) => log(`cannot publish ${event}: ${String(err)}`));
 }

@@ -6,6 +6,7 @@
 
 import type { JobsSnapshot } from "../jobs/model";
 import { decodeJobId, encodeJobId } from "../keeper/ids";
+import type { AgentWaitKind } from "../scheduler/model";
 
 /** `apps.call("pomade-runner", JOBS_LIST_METHOD)` → `JobsSnapshot`. */
 export const JOBS_LIST_METHOD = "jobs.list";
@@ -104,6 +105,11 @@ export const SETTINGS_CHANGED_EVENT = "settings.changed";
 /** Published on the bus when a run's session starts: `RunStartedPayload`. */
 export const RUN_STARTED_EVENT = "run.started";
 
+/** Published on the bus for agent runs only, when a wait for the person begins, turns into another
+ *  kind or ends with the run going on: `RunWaitingPayload`. Published again for every agent run going
+ *  when the event gains a subscriber, and when Runner connects to Pomade and it has one. */
+export const RUN_WAITING_EVENT = "run.waiting";
+
 /** Published on the bus when a run that started ends: `RunFinishedPayload`. */
 export const RUN_FINISHED_EVENT = "run.finished";
 
@@ -133,6 +139,13 @@ export interface RunStartedPayload {
   startedByRunner?: true;
   startedAt?: string;
   terminal?: string | null;
+}
+
+/** `run.waiting`'s payload: `run.started`'s — `sessionId` as it is known by now — and the wait. */
+export interface RunWaitingPayload extends RunStartedPayload {
+  /** What the run waits for the person at, and since when (ISO 8601): when the wait began, kept when
+   *  it turns into another kind; `null` when it does not wait. */
+  waiting: { prompt: AgentWaitKind; since: string } | null;
 }
 
 /** `run.finished`'s payload: `run.started`'s and how it ended. */

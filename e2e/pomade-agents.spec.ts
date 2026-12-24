@@ -8,7 +8,9 @@
 // whose turn ends without an answer (an API error) — noticed, a Needs-you item, its screen as the
 // turn ended on the card, not its goodbye to `/exit`; a Codex run's session
 // is found by folder and start time; the fixture app hears `run.started` and `run.finished` with the
-// session and the started-by-Runner flag; the done card shows the last message, and Open session
+// session and the started-by-Runner flag, and `run.waiting` as an agent run's wait comes and goes —
+// told again for every agent run going when the app's backend alone restarts, and when Pomade
+// closes and opens again; the done card shows the last message, and Open session
 // resumes it in a Pomade agent tab. An agent that asks for permission waits for you — a notice, a
 // Needs-you card, the badge — and its notice (Pomade's `openAttached`), card and Running now row open
 // its terminal tab at the prompt, its header saying "Waiting for you"; answered there, the status is
@@ -49,7 +51,7 @@ import { AGENTS_APP, fakeAgents, type FakeAgents } from "./support/agents";
 import { DIST, cleanEnv, removeDir, run, tempDir } from "./support/env";
 import { drawn } from "./support/frames";
 import { alive, expectNothingLeft, keeperAt, stopKeeper } from "./support/keeper";
-import { closePomade, pomadeCheckout, pomadeEnv, type PomadeFolders } from "./support/pomade";
+import { closePomade, pomadeCheckout, pomadeEnv, RECONNECT_TIMEOUT_MS, type PomadeFolders } from "./support/pomade";
 import { serviceFile } from "./support/runner";
 import { startSchedulerProcess, type SchedulerProcess } from "./support/scheduler";
 
@@ -93,12 +95,16 @@ test.describe("agent runs in Pomade", () => {
     await mkdir(join(folders.workspace, "Projects/notes"), { recursive: true });
     notes = await realpath(join(folders.workspace, "Projects/notes"));
     agents = await fakeAgents(user, join(tmp, "bin"));
+    await openPomade();
+    await startScheduler();
+  });
+
+  async function openPomade(): Promise<void> {
     app = await electron.launch({ executablePath: pomade.runtime, args: [pomade.main], env: pomadeEnv(folders, { POMADE_DEV_APPS: `${DIST};${AGENTS_APP}`, HOME: user }) });
     page = await app.firstWindow();
     await page.waitForURL("**/index.html");
     await expect(page.getByTestId("app-shell")).toBeVisible();
-    await startScheduler();
-  });
+  }
 
   /** The scheduler, started the way the login item starts it, connected to Pomade. */
   async function startScheduler(extra: Record<string, string> = {}): Promise<SchedulerProcess> {
@@ -326,6 +332,100 @@ test.describe("agent runs in Pomade", () => {
     expect(record?.agent?.waitedMs).toBeGreaterThan(0);
     await expect.poll(() => buffer(tabId)).toContain("Moved 14 notes.");
     await closeTab(tabId);
+  });
+
+  test.describe("T-071 · run.waiting", () => {
+    type Heard = Awaited<ReturnType<FakeAgents["events"]>>[number];
+
+    /** What the fixture app heard of `run`; with `by`, by that backend process alone. */
+    async function heardOf(run: string, by?: number): Promise<Heard[]> {
+      return (await agents.events()).filter((event) => event.payload.run === run && (by === undefined || event.by === by));
+    }
+    const told = (event: Heard): [string, string | null] => [event.event, event.payload.waiting?.prompt ?? null];
+
+    /** Start agent job `job`, whose agent asks for permission, and wait until its run waits; the run. */
+    async function waitingRun(job: string, name: string, prompt: string): Promise<ActiveRun> {
+      await writeFile(join(folders.workspace, `Apps/pomade-runner/jobs/${job}.md`), agentJob(name, "claude", prompt));
+      expect((await run(join(folders.home, "bin", "pomade-runner"), ["run", job], { env: cleanEnv({ HOME: user }), cwd: tmp })).stderr).toBe("");
+      await expect.poll(async () => (await going(job))?.agent?.waiting?.prompt, { timeout: 30_000 }).toBe("permission");
+      const found = await going(job);
+      if (found === undefined) throw new Error(`no run of ${job}`);
+      return found;
+    }
+
+    /** Start agent job `at-work`, whose turn ends with two minutes of background work going, and
+     *  wait until it does; the run. */
+    async function workingRun(): Promise<ActiveRun> {
+      await writeFile(join(folders.workspace, "Apps/pomade-runner/jobs/at-work.md"), agentJob("At work", "claude", "Build the index. [background-long]"));
+      expect((await run(join(folders.home, "bin", "pomade-runner"), ["run", "at-work"], { env: cleanEnv({ HOME: user }), cwd: tmp })).stderr).toBe("");
+      await expect.poll(async () => (await going("at-work"))?.agent?.background, { timeout: 30_000 }).toBe("idle");
+      const found = await going("at-work");
+      if (found === undefined) throw new Error("no run of at-work");
+      return found;
+    }
+
+    async function stopRun(going: ActiveRun): Promise<void> {
+      const runner = await connectAs(manifest.id);
+      try {
+        expect(await runner.apps.call(manifest.id, RUN_STOP_METHOD, { job: going.job, run: going.run })).toEqual({ ok: true });
+      } finally {
+        runner.close();
+      }
+      await expect.poll(async () => (await history(going.job))[0]?.run, { timeout: 30_000 }).toBe(going.run);
+    }
+
+    test("the wait and its end reach a subscriber between run.started and run.finished, with the fields of run.started; a script run tells no wait", async () => {
+      // The run of the test above, answered in its terminal.
+      const [record] = await history("tidy-drafts");
+      const heard = await heardOf(record?.run ?? "");
+      expect(heard.map(told)).toEqual([["run.started", null], ["run.waiting", "permission"], ["run.waiting", null], ["run.finished", null]]);
+      const [started, asked, answered] = heard.map((event) => event.payload);
+      const since = asked?.waiting?.since ?? "";
+      expect(since).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+      expect(Date.parse(since)).toBeGreaterThanOrEqual(Date.parse(started?.startedAt ?? ""));
+      expect(asked).toEqual({ ...started, waiting: { prompt: "permission", since } });
+      expect(answered).toEqual({ ...started, waiting: null });
+
+      await writeFile(join(folders.workspace, "Apps/pomade-runner/jobs/note.md"), "---\nkind: script\nname: Note\nfolder: .\ncommand: sleep 1\nschedule:\n  once: 2099-01-01 7:00\n---\n");
+      const script = await runToEnd("note");
+      await expect.poll(async () => (await heardOf(script.run)).map(told)).toEqual([["run.started", null], ["run.finished", null]]);
+    });
+
+    test("the listener's backend alone restarts, then Pomade closes and opens: each time the new listener hears the run that waits and the one at work; stopped while it waits, a run tells its end and no more", async () => {
+      test.setTimeout(180_000);
+      const waits = await waitingRun("ask-first", "Ask first", "Tidy the notes. [ask]");
+      const since = new Date(waits.agent?.waiting?.since ?? 0).toISOString();
+      const works = await workingRun();
+
+      /** The backend that started after `before` heard both runs, once each, as they are. */
+      const hearsBoth = async (before: number): Promise<number> => {
+        await expect.poll(() => agents.backend(), { timeout: 30_000 }).not.toBe(before);
+        const now = await agents.backend();
+        await expect.poll(async () => [(await heardOf(waits.run, now)).length, (await heardOf(works.run, now)).length], { timeout: RECONNECT_TIMEOUT_MS }).toEqual([1, 1]);
+        expect((await heardOf(waits.run, now))[0]).toMatchObject({ event: "run.waiting", payload: { job: "ask-first", startedAt: waits.agent?.startedAt, terminal: waits.session, waiting: { prompt: "permission", since } } });
+        expect((await heardOf(works.run, now))[0]).toMatchObject({ event: "run.waiting", payload: { job: "at-work", startedAt: works.agent?.startedAt, waiting: null } });
+        return now;
+      };
+
+      const first = await agents.backend();
+      const connections = (): number => (scheduler?.output() ?? "").split("connected to Pomade").length - 1;
+      const connected = connections();
+      process.kill(first, "SIGKILL");
+      const second = await hearsBoth(first);
+      // Pomade stayed up, and Runner's connection with it.
+      expect(connections()).toBe(connected);
+
+      await closePomade(app);
+      await openPomade();
+      await expect.poll(connections, { timeout: RECONNECT_TIMEOUT_MS }).toBe(connected + 1);
+      await hearsBoth(second);
+
+      for (const [stopped, last] of [[waits, "permission"], [works, null]] as const) {
+        await stopRun(stopped);
+        await expect.poll(async () => (await heardOf(stopped.run)).at(-1)?.event).toBe("run.finished");
+        expect((await heardOf(stopped.run)).slice(-2).map(told)).toEqual([["run.waiting", last], ["run.finished", null]]);
+      }
+    });
   });
 
   test("a prompt that comes while the scheduler is down is read from the session's screen once it is back — it waits for you — and answered, the run is done", async () => {

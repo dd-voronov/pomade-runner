@@ -87,6 +87,7 @@ describe("hooks and chains", () => {
         return outcome();
       },
       onStarted: () => undefined,
+      onWaiting: () => undefined,
       onFinished: (record) => finished.push(record),
       onChange: () => undefined,
       random: () => (++randoms).toString(16).padStart(6, "0"),

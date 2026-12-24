@@ -34,6 +34,7 @@
       "runs.changed",
       "settings.changed",
       "run.started",
+      "run.waiting",
       "run.finished"
     ],
     "subscribe": [

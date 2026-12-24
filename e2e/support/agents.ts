@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import type { RosterAgent } from "pomade-kit/protocol";
 
-import type { RunFinishedPayload, RunStartedPayload } from "../../src/integrations/runner-api";
+import type { RunFinishedPayload, RunStartedPayload, RunWaitingPayload } from "../../src/integrations/runner-api";
 import { REPO } from "./env";
 
 /** The fixture Agents app's folder: dev-linked into the test Pomade beside Runner's build. */
@@ -33,8 +33,10 @@ export interface FakeAgents {
   roster: RosterAgent[];
   /** The sessions the fake CLI ran, by id. */
   session(id: string): Promise<FakeSession>;
-  /** The run events the fixture app heard, in order. */
-  events(): Promise<{ event: "run.started" | "run.finished"; payload: RunStartedPayload & Partial<RunFinishedPayload> }[]>;
+  /** The run events the fixture app heard, in order, each with the backend process that heard it. */
+  events(): Promise<{ event: "run.started" | "run.finished" | "run.waiting"; payload: RunStartedPayload & Partial<RunFinishedPayload> & Partial<RunWaitingPayload>; by: number }[]>;
+  /** The process id of the fixture app's backend that started last. */
+  backend(): Promise<number>;
 }
 
 /** Install the fake CLI's commands under `bin` and the fixture app's configuration in `home`. */
@@ -66,6 +68,7 @@ export async function fakeAgents(home: string, bin: string, projects: Record<str
   return {
     roster,
     session: async (id) => JSON.parse(await readFile(join(dir, "sessions", `${id}.json`), "utf8")) as FakeSession,
+    backend: async () => Number(await readFile(join(dir, "backend.pid"), "utf8")),
     async events() {
       const text = await readFile(join(dir, "events.jsonl"), "utf8").catch(() => "");
       return text

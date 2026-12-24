@@ -4,15 +4,17 @@
 // (the line quoted as the contract says, `--session-id` for a Claude Code agent, none for Codex),
 // `roster.projectsFor`, `roster.agentsFor`, `sessions.lastMessage` and `sessions.find` — from the
 // spec's configuration and the fake agent's session records under `$HOME/.fake-agents/`
-// (`config.json`: `{ roster, projects }`; `sessions/<id>.json`). It records every `run.started` and
-// `run.finished` Runner publishes in `events.jsonl` there, as the subscriber the contract names; on
+// (`config.json`: `{ roster, projects }`; `sessions/<id>.json`). It records every `run.started`,
+// `run.finished` and `run.waiting` Runner publishes in `events.jsonl` there, each with the process
+// that heard it (`by`), as the subscriber the contract names — `run.waiting` subscribed last, since
+// Runner answers that with the wait of every run going — and its process id in `backend.pid`; on
 // an agent run's `run.finished` it publishes event B `session.closed` for the run's session, with
 // `startedByRunner: true` and reason `run-finished`, as the real app does ("Published events").
 // `test.publish` `{ event, payload }` is the specs' test publisher: it publishes B or C
 // (`session.statusChanged`) with the payload given, as the Agents app would.
 // Dev-linked from the repo, so `pomade-kit` resolves from its node_modules.
 
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -21,6 +23,7 @@ import { HostError } from "pomade-kit/sdk";
 
 const dir = join(homedir(), ".fake-agents");
 mkdirSync(join(dir, "sessions"), { recursive: true });
+writeFileSync(join(dir, "backend.pid"), String(process.pid));
 const config = () => JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));
 const roster = () => config().roster;
 const sessions = () =>
@@ -69,7 +72,7 @@ const handlers = {
   },
 };
 
-const record = (event) => (payload) => appendFileSync(join(dir, "events.jsonl"), `${JSON.stringify({ event, payload })}\n`);
+const record = (event) => (payload) => appendFileSync(join(dir, "events.jsonl"), `${JSON.stringify({ event, payload, by: process.pid })}\n`);
 
 /** Event B for a Runner agent run that finished, as the real app publishes it. */
 const runEnded = (host) => (payload) => {
@@ -108,6 +111,7 @@ const link = stayConnected(
         .serve(Object.fromEntries(Object.entries(serving).map(([method, handle]) => [method, (params) => handle(params ?? {})])))
         .then(() => host.events.subscribe("pomade-runner:run.started", record("run.started")))
         .then(() => host.events.subscribe("pomade-runner:run.finished", runEnded(host)))
+        .then(() => host.events.subscribe("pomade-runner:run.waiting", record("run.waiting")))
         .catch(() => undefined);
     },
   },

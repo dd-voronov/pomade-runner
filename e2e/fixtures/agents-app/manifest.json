@@ -27,7 +27,8 @@
     ],
     "subscribe": [
       "pomade-runner:run.started",
-      "pomade-runner:run.finished"
+      "pomade-runner:run.finished",
+      "pomade-runner:run.waiting"
     ]
   }
 }

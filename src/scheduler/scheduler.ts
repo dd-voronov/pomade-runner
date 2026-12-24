@@ -21,7 +21,7 @@ import { APP_ID, APP_VERSION } from "../app";
 import type { PostNotice } from "../integrations/notices";
 import { setBadge } from "../integrations/notices";
 import { agentsOf } from "../integrations/agents";
-import { announce, offerRunner, type LinkPomade, type PomadeLinkHandlers } from "../integrations/pomade";
+import { announce, hearSubscribers, offerRunner, type LinkPomade, type PomadeLinkHandlers } from "../integrations/pomade";
 import { pomadeOpener } from "../integrations/pomade-open";
 import { pomadeStarts } from "../integrations/pomade-start";
 import type { SessionClosed, StatusChanged } from "../integrations/agent-events";
@@ -29,6 +29,7 @@ import {
   JOBS_CHANGED_EVENT,
   RUN_FINISHED_EVENT,
   RUN_STARTED_EVENT,
+  RUN_WAITING_EVENT,
   RUNS_CHANGED_EVENT,
   SERVICES_CHANGED_EVENT,
   SETTINGS_CHANGED_EVENT,
@@ -57,7 +58,7 @@ import { deleteJob } from "./delete";
 import { createHistory, keepOutputLog, readOutput } from "./history";
 import type { Log } from "./log";
 import type { DeleteResult, EnableResult, HistoryPage, JobListing, RunActionResult, RunsReport } from "./model";
-import { runFinishedPayload, runStartedPayload } from "./run-events";
+import { runFinishedPayload, runStartedPayload, runWaitingPayload } from "./run-events";
 import { createNeedsYou, fileNeedsYouStore } from "./needs-you";
 import { POMADE_STARTED, projectFiring, sessionFiring } from "./hooks";
 import { applyMove, planMove, projectMoves, type ProjectMove } from "./project-moves";
@@ -299,6 +300,7 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
       return workspace === null || root === null ? null : join(workspace, root);
     },
     onStarted: (run) => publish(RUN_STARTED_EVENT, runStartedPayload(run)),
+    onWaiting: (run) => publish(RUN_WAITING_EVENT, runWaitingPayload(run)),
     onFinished: (record) => {
       const entry = jobs.snapshot().jobs.find((candidate) => entryId(candidate) === record.job);
       needsYou.runFinished(record, entry?.valid === true ? entry.job.notify : KIND_DEFAULTS[record.kind].notify);
@@ -664,6 +666,9 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
         },
         log,
       });
+      void hearSubscribers(client, RUN_WAITING_EVENT, () => {
+        if (host === client) runs.tellWaits();
+      }, log);
       showBadge(needsYou.items().length);
     },
     disconnected() {

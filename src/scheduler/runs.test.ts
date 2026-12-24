@@ -77,6 +77,7 @@ describe("runs", () => {
       keepLog: (job, run) => (keepFails === null ? keepOutputLog(recordsFolderOf(dir), stateFolderOf(dir), job, run) : Promise.reject(new Error(keepFails))),
       serviceAction: () => Promise.reject(new Error("no services here")),
       onStarted: (run) => started.push(structuredClone(run)),
+      onWaiting: () => undefined,
       onFinished: (record) => finished.push(record),
       onChange: () => changes++,
       random: () => (++randoms).toString(16).padStart(6, "0"),

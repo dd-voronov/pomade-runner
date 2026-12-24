@@ -14,14 +14,14 @@ import type { NoticeParams } from "pomade-kit/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentsError } from "../integrations/agents";
-import type { RunFinishedPayload, RunStartedPayload } from "../integrations/runner-api";
+import type { RunFinishedPayload, RunStartedPayload, RunWaitingPayload } from "../integrations/runner-api";
 import { checkJobs } from "../jobs/check";
 import type { JobsSnapshot } from "../jobs/model";
 import { recordsFolderOf, runsRecordPath, stateFolderOf } from "../locations";
 import { AGENT_EXIT_WAIT_MS, agentArgv, agentEnd, answeredEnd, lastLinesEnd, lookupWindow, NOT_STARTED_MS, notStartedMs, pickSession } from "./agent-runs";
 import { createHistory, keepOutputLog } from "./history";
 import { parseRunRecord, type ActiveRun, type AgentRun, type RunRecord } from "./model";
-import { runFinishedPayload, runStartedPayload } from "./run-events";
+import { runFinishedPayload, runStartedPayload, runWaitingPayload } from "./run-events";
 import { createRuns, fileRunsStore, type Runs } from "./runs";
 import { FakeAgents, FakeLogins, FakePomade, FakeSessions, FakeTurns, memoryStore, memorySwitch, script } from "./runs-fixture";
 import { DEFAULT_SETTINGS, type Settings } from "./settings";
@@ -80,6 +80,8 @@ describe("agent runs", () => {
   /** The runs whose tab Runner opened in Pomade: job and run state when it did. */
   let tabs: [string, string][];
   let finished: RunRecord[];
+  /** The `run.waiting` payloads, in order. */
+  let waits: RunWaitingPayload[];
   let lines: string[];
   let runs: Runs;
   let store: ReturnType<typeof memoryStore>;
@@ -118,6 +120,7 @@ describe("agent runs", () => {
       keepLog: (job, run) => keepOutputLog(recordsFolderOf(dir), stateFolderOf(dir), job, run),
       serviceAction: () => Promise.reject(new Error("no services here")),
       onStarted: (run) => started.push(structuredClone(run)),
+      onWaiting: (run) => waits.push(runWaitingPayload(run)),
       onFinished: (record) => finished.push(record),
       onChange: () => undefined,
     });
@@ -146,6 +149,7 @@ describe("agent runs", () => {
     started = [];
     tabs = [];
     finished = [];
+    waits = [];
     lines = [];
     notices = [];
     settings = DEFAULT_SETTINGS;
@@ -808,6 +812,157 @@ describe("agent runs", () => {
     await runs.tick();
     expect(finished[0]).toMatchObject({ state: "stopped-by-you", agent: { waiting: null, waitedMs: 3 * 60_000 } });
     expect(runs.needsYou()).toEqual([]);
+  });
+
+  describe("run.waiting", () => {
+    const waitsOf = (job: string): RunWaitingPayload["waiting"][] => waits.filter((payload) => payload.job === job).map((payload) => payload.waiting);
+
+    it("is told when a wait begins, turns into another kind — since kept — and ends, with every field of run.started; the same prompt read again tells nothing", async () => {
+      const run = await runNow();
+      const session = run.session ?? "";
+      if (started[0] === undefined) throw new Error("no run.started");
+      const fields = runStartedPayload(started[0]);
+      expect(waits).toEqual([]);
+      minutes(1);
+      const since = new Date(now).toISOString();
+      turns.waits(session, "trust");
+      await runs.tick();
+      minutes(1);
+      turns.waits(session, "permission");
+      turns.waits(session, "permission");
+      await runs.tick();
+      minutes(1);
+      turns.waits(session, null);
+      await runs.tick();
+      expect(waits).toEqual([
+        { ...fields, waiting: { prompt: "trust", since } },
+        { ...fields, waiting: { prompt: "permission", since } },
+        { ...fields, waiting: null },
+      ]);
+      expect(since).toMatch(ISO_WITH_ZONE);
+    });
+
+    it("carries the session found after the start", async () => {
+      agents.preassigns = false;
+      files = { "summary.md": agentFile().replace("agent: claude", "agent: codex") };
+      load();
+      const run = await runNow();
+      expect(started[0]?.agent?.sessionId).toBeNull();
+      agents.found = [{ id: "019a-found", provider: "codex", agent: "codex", cwd: "/ws", startedAt: new Date(now).toISOString(), lastActiveAt: new Date(now).toISOString() }];
+      await vi.waitFor(async () => {
+        await runs.tick();
+        expect(runs.active()[0]?.agent?.sessionId).toBe("019a-found");
+      }, 5000);
+      turns.waits(run.session ?? "", "permission");
+      await runs.tick();
+      expect(waits).toMatchObject([{ sessionId: "019a-found", startedAt: started[0]?.agent?.startedAt, waiting: { prompt: "permission" } }]);
+    });
+
+    it("told again, says the wait of a run that waits and null of one at work, as they are at that moment; nothing of a script run", async () => {
+      files = { ...files, "other.md": agentFile().replace("name: Morning summary", "name: Other"), "backup.md": script("Backup") };
+      load();
+      const run = await runNow();
+      expect(await runs.runNow("other")).toMatchObject({ ok: true });
+      expect(await runs.runNow("backup")).toMatchObject({ ok: true });
+      const since = new Date(now).toISOString();
+      turns.waits(run.session ?? "", "question");
+      await runs.tick();
+      waits = [];
+      minutes(3);
+      runs.tellWaits();
+      expect(waits.map((payload) => [payload.job, payload.waiting])).toEqual([
+        ["summary", { prompt: "question", since }],
+        ["other", null],
+      ]);
+    });
+
+    it("is told no more once Runner stops the run: not when the stop clears the prompt, nor to a new listener, before or after the run's end is recorded", async () => {
+      const run = await runNow();
+      const session = run.session ?? "";
+      turns.waits(session, "permission");
+      await runs.tick();
+      waits = [];
+      expect(await runs.stop("summary", run.run)).toEqual({ ok: true });
+      turns.waits(session, null);
+      await runs.tick();
+      runs.tellWaits();
+      sessions.end(session, "stopped-by-you", 130, 2000, "SIGINT");
+      runs.tellWaits();
+      await runs.tick();
+      expect(finished).toHaveLength(1);
+      runs.tellWaits();
+      expect(waits).toEqual([]);
+    });
+
+    it("says nothing of a run whose session ended and is not recorded yet: its prompt gone with it is no answer", async () => {
+      const run = await runNow();
+      const session = run.session ?? "";
+      turns.waits(session, "permission");
+      await runs.tick();
+      waits = [];
+      // The end is under LOG_SETTLE_MS old: the run is recorded at a later tick.
+      const held = sessions.sessions.get(session);
+      if (held === undefined) throw new Error("no session");
+      sessions.sessions.set(session, { ...held, info: { ...held.info, state: "exited", exit: { code: 1, signal: null, reason: "crashed", at: Date.now() } } });
+      turns.waits(session, null);
+      await runs.tick();
+      runs.tellWaits();
+      expect(finished).toEqual([]);
+      expect(waits).toEqual([]);
+    });
+
+    it("a stop the keeper refuses leaves the run going: its wait is told, and its later changes", async () => {
+      const run = await runNow();
+      const session = run.session ?? "";
+      turns.waits(session, "permission");
+      await runs.tick();
+      waits = [];
+      vi.spyOn(sessions, "stop").mockRejectedValueOnce(new Error("the keeper is not connected"));
+      expect(await runs.stop("summary", run.run)).toEqual({ ok: false, reason: "the keeper is not connected" });
+      turns.waits(session, null);
+      await runs.tick();
+      expect(waitsOf("summary")).toEqual([{ prompt: "permission", since: expect.any(String) as string }, null]);
+    });
+
+    it("says nothing of a run whose session is still starting: run.started comes first", async () => {
+      await runs.tick();
+      const spawn = sessions.spawn.bind(sessions);
+      let go = (): void => undefined;
+      vi.spyOn(sessions, "spawn").mockImplementationOnce(async (owner, command) => {
+        await new Promise<void>((resolve) => (go = resolve));
+        return spawn(owner, command);
+      });
+      const starting = runNow();
+      await vi.waitFor(() => expect(runs.active()[0]?.state).toBe("running"));
+      runs.tellWaits();
+      expect(waits).toEqual([]);
+      go();
+      await starting;
+      expect(started).toHaveLength(1);
+      runs.tellWaits();
+      expect(waitsOf("summary")).toEqual([null]);
+    });
+
+    it("asked for before a restarted scheduler looked at its runs, is told once those that ended meanwhile are recorded, and only of those going", async () => {
+      files = { ...files, "other.md": agentFile().replace("name: Morning summary", "name: Other") };
+      load();
+      const run = await runNow();
+      expect(await runs.runNow("other")).toMatchObject({ ok: true });
+      for (const session of [run.session ?? "", sessions.latest("other")]) turns.waits(session, "permission");
+      await runs.tick();
+      await runs.close();
+      turns.close();
+      sessions.end(run.session ?? "", "exited", 0);
+      waits = [];
+      await open();
+      runs.tellWaits();
+      expect(waits).toEqual([]);
+      await runs.tick();
+      expect(finished.map((record) => record.job)).toEqual(["summary"]);
+      expect(waits.map((payload) => [payload.job, payload.waiting?.prompt])).toEqual([["other", "permission"]]);
+      await runs.tick();
+      expect(waits).toHaveLength(1);
+    });
   });
 
   it("frees its low-priority slot while it waits, and goes on past the cap once answered", async () => {

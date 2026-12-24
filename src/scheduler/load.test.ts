@@ -73,6 +73,7 @@ describe("missed runs and load", () => {
       serviceAction: () => Promise.reject(new Error("no services here")),
       post: (notice) => notices.push(notice),
       onStarted: () => undefined,
+      onWaiting: () => undefined,
       onFinished: (record) => finished.push(record),
       onChange: () => undefined,
       random: () => (++randoms).toString(16).padStart(6, "0"),

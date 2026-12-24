@@ -80,7 +80,7 @@ import type { AgentTurns } from "../keeper/agent-turns";
 import { newRunId, sessionIdOf } from "../keeper/ids";
 import type { ChainActionOutcome, RunnerSession } from "../keeper/model";
 import { jobIdOf } from "../keeper/services";
-import type { Sessions } from "../keeper/sessions";
+import type { Sessions, StopReason } from "../keeper/sessions";
 import { liveOutputLogPath, runsRecordPath, type RecordsFolder, type StateFolder } from "../locations";
 import { AGENT_EXIT_WAIT_MS, agentArgv, FREE_TEXT_OPTIONS, agentEnd, answeredEnd, KEYCHAIN_LOST, lastLinesEnd, lookupWindow, NOT_STARTED_MS, pickSession, SESSION_LOOKUP_EVERY_MS, type TurnAnswer } from "./agent-runs";
 import { chainCause, followers, parentResult } from "./chains";
@@ -324,6 +324,9 @@ export interface RunsOptions {
   notStartedMs?: number;
   /** A run's session started. */
   onStarted(run: ActiveRun): void;
+  /** An agent run's wait for the person came, turned into another kind or went, or it is told again
+   *  (`tellWaits`): the run as it is now. Never between a run's end and `onFinished`. */
+  onWaiting(run: ActiveRun): void;
   /** A run ended, could not start, was skipped or missed: its record is in the history. */
   onFinished(record: RunRecord): void;
   /** The runs going, a job's latest record, the switch or the runs' Needs-you items changed. */
@@ -359,6 +362,9 @@ export interface Runs {
   missed(ref: string, choice: MissedChoice): Promise<MissedChoiceResult>;
   /** Stop a running run as stopped by you. */
   stop(job: string, run: string): Promise<RunStopResult>;
+  /** Tell the wait of every agent run going (`onWaiting`), waiting or not: for a listener that heard
+   *  none before. Told once the runs that ended while the scheduler was down are recorded. */
+  tellWaits(): void;
   /** Dismiss a run's long-run warning; whether there was one. */
   dismissWarning(job: string, run: string): boolean;
   switch(): SwitchState;
@@ -474,6 +480,12 @@ export function createRuns(options: RunsOptions): Runs {
   const promptLines = new Map<string, string[]>();
   /** By session: the status being set on it, until the keeper answered. */
   const statusSetting = new Map<string, string | null>();
+  /** Sessions of agent runs Runner is stopping: their waits are told no more. */
+  const stopping = new Set<string>();
+  /** Whether the runs the previous scheduler left are looked at: those that ended are recorded. */
+  let caughtUp = false;
+  /** Whether the waits were asked for (`tellWaits`) before that. */
+  let waitsAsked = false;
   /** Whether Runner is opening Pomade for the agent runs that wait for it. */
   let opening = false;
   /** The run that made Runner launch Pomade, while it has not started: its tab opens once it does. */
@@ -1089,7 +1101,7 @@ export function createRuns(options: RunsOptions): Runs {
         save();
         log(`run ${run.job} ${run.run}: ran over its time limit of ${durationWords(limit * MINUTE_MS)}; stopping it`);
         try {
-          await sessions.stop(run.session, "time-limit");
+          await stopSession(run, run.session, "time-limit");
         } catch (err) {
           run.limitHit = null;
           save();
@@ -1203,6 +1215,38 @@ export function createRuns(options: RunsOptions): Runs {
     showStatus(run);
     save();
     options.onChange();
+    tellWait(run);
+  }
+
+  /** Tell an agent run's wait as it is now — not once its session ended or is being stopped: how the
+   *  run ended is told next, and a screen torn down by the stop is no answer. A session still
+   *  starting is not in the list yet: its run is told as started first. */
+  function tellWait(run: ActiveRun): void {
+    if (run.state !== "running" || run.agent === null || run.session === null || stopping.has(run.session)) return;
+    const session = sessions.list().find((candidate) => candidate.id === run.session);
+    if (session === undefined || session.info.exit !== null) return;
+    options.onWaiting(run);
+  }
+
+  function tellWaits(): void {
+    if (!caughtUp) {
+      waitsAsked = true;
+      return;
+    }
+    for (const run of active) tellWait(run);
+  }
+
+  /** Stop a run's session. Once asked, its waits are told no more; a stop refused leaves the run
+   *  going, and tells its wait to a listener that came meanwhile. */
+  async function stopSession(run: ActiveRun, session: string, reason: StopReason): Promise<void> {
+    stopping.add(session);
+    try {
+      await sessions.stop(session, reason);
+    } catch (err) {
+      stopping.delete(session);
+      tellWait(run);
+      throw err;
+    }
   }
 
   /** An agent run's attached tabs say "Waiting for you" in place of "Running" while it waits for the
@@ -1370,7 +1414,7 @@ export function createRuns(options: RunsOptions): Runs {
         exitDeadlines.set(run.session, Number.POSITIVE_INFINITY);
         log(`run ${run.job} ${run.run}: the agent did not end after ${run.agent.exit}${run.agent.background === "asked" ? ", its background-work question still up" : ""}; stopping its session`);
         try {
-          await sessions.stop(run.session, "stopped");
+          await stopSession(run, run.session, "stopped");
         } catch (err) {
           log(`run ${run.job} ${run.run}: cannot stop — ${errorText(err)}`);
         }
@@ -1413,6 +1457,7 @@ export function createRuns(options: RunsOptions): Runs {
         followedSince.delete(run.session);
         promptLines.delete(run.session);
         lookedUp.delete(run.session);
+        stopping.delete(run.session);
       }
       if (session !== undefined) await forget(session.id);
     }
@@ -1462,6 +1507,10 @@ export function createRuns(options: RunsOptions): Runs {
     if (!sessions.followed()) return;
     await decideStart();
     await collect();
+    if (!caughtUp) {
+      caughtUp = true;
+      if (waitsAsked) tellWaits();
+    }
     if (options.jobs().workspace === null) return;
     const at = now();
     if (at.getTime() < lookedAt) {
@@ -1657,12 +1706,14 @@ export function createRuns(options: RunsOptions): Runs {
         if (going?.session == null) return { ok: false, reason: `run ${run} of "${job}" is not running` };
         log(`run ${job} ${run}: Stop`);
         try {
-          await sessions.stop(going.session, "stopped-by-you");
+          await stopSession(going, going.session, "stopped-by-you");
         } catch (err) {
           return { ok: false, reason: errorText(err) };
         }
         return { ok: true };
       }),
+
+    tellWaits,
 
     dismissWarning(job, run) {
       const warned = active.find((candidate) => candidate.job === job && candidate.run === run && candidate.warnedAt !== null && !candidate.warningDismissed);
