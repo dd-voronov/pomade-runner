@@ -1,7 +1,7 @@
 {
   "id": "pomade-runner",
   "name": "Runner",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "hostApi": 0,
   "icon": "icon.svg",
   "capabilities": [
