@@ -42,11 +42,11 @@ export const HOOK_EVENTS = ["login", "pomade-started", "project-first-open", "pr
 export type HookEvent = (typeof HOOK_EVENTS)[number];
 
 /** The session statuses `pomade-agents` keeps; the `session-status` hook fires on a change to one. */
-export const SESSION_STATUSES = ["active", "on-hold", "done", "done-skip"] as const;
+export const SESSION_STATUSES = ["active", "on-hold", "finished", "done", "done-skip"] as const;
 export type SessionStatus = (typeof SESSION_STATUSES)[number];
 
 /** A session status as the Agents app names it. */
-export const SESSION_STATUS_WORDS: Record<SessionStatus, string> = { active: "Active", "on-hold": "On hold", done: "Done", "done-skip": "Done–skip/Failed" };
+export const SESSION_STATUS_WORDS: Record<SessionStatus, string> = { active: "Active", "on-hold": "On hold", finished: "Finished", done: "Done", "done-skip": "Done–skip/Failed" };
 
 /** Who started an agent session: the person (`manual`), or a Runner agent job's run (`runner`). The
  *  Agent session finished hook fires for the ones it names; a later origin joins the list. */

@@ -85,7 +85,7 @@ export interface FormValues {
   /** An Agent session finished hook's origins — who started the sessions it fires for — as
    *  written (`manual` · `runner`); the person's alone when the file says none. */
   hookStartedBy: readonly string[];
-  /** A session status hook's status (`active` · `on-hold` · `done` · `done-skip`), as written. */
+  /** A session status hook's status (`active` · `on-hold` · `finished` · `done` · `done-skip`), as written. */
   hookStatus: string;
   /** A service: whether a chain acts on it (`after:`). */
   serviceChain: boolean;

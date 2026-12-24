@@ -93,7 +93,7 @@ describe("hooks", () => {
     expect(hook("session-finished", "One")).toBe("hook: agent session finished");
     expect(hook("session-status")).toBe("hook: session status changed");
     const marked = (status: string): string => runTriggerWords({ trigger: "hook", cause: { kind: "hook", event: "session-status", context: { POMADE_SESSION_STATUS: status } } });
-    expect(["done", "on-hold", "done-skip", "active", "parked"].map(marked)).toEqual(["hook: session marked Done", "hook: session marked On hold", "hook: session marked Done–skip/Failed", "hook: session marked Active", "hook: session status changed"]);
+    expect(["done", "on-hold", "finished", "done-skip", "active", "parked"].map(marked)).toEqual(["hook: session marked Done", "hook: session marked On hold", "hook: session marked Finished", "hook: session marked Done–skip/Failed", "hook: session marked Active", "hook: session status changed"]);
   });
 
   it("the agents' events as the firing path takes them: the session's project, agent and new status for the filters, the session for the runs", () => {

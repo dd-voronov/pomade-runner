@@ -22,12 +22,21 @@ choose `When something happens`, then pick from the **Event** list.
 | `Project opened (every time)` | every time the project becomes the one in front in Pomade, its first open since Pomade started included | **Project**: `Any project`, or one of Pomade's projects |
 | `Project created` | when you create a project in Pomade | none |
 | `Agent session finished` | when an agent session ends: one you started (**Manual**, the default) and, if you pick **Runner**, one an agent job's run started — a session you resumed in a tab included | **Only in project**, **Only agent**, **Started by** — `Manual` · `Runner` |
-| `Session status changed to…` | when you change a session's status in the Agents app | **Status** — `Active` · `On hold` · `Done` · `Done–skip/Failed` — **Only in project**, **Only agent** |
+| `Session status changed to…` | when a session's status changes in the Agents app, by you or by the app itself | **Status** — `Active` · `On hold` · `Finished` · `Done` · `Done–skip/Failed` — **Only in project**, **Only agent** |
 | `Another job finished` | a chain: when another job finishes with the result you pick | **Job**, **When it** |
 
 **Only in project** on the two agent session hooks lists `Any project`, `Workspace` — the sessions with
 no project — and Pomade's projects. **Started by** is two chips, **Manual** and **Runner**; at least one
 stays picked.
+
+**The Agents app changes a status by itself too:** an Active session becomes Finished when you close its tab or
+its agent quits, or after 3 quiet days when it runs outside Pomade, and a Finished, On hold or Done one becomes Active when it gets a new turn. The hook fires for
+these as for your own changes, about 5 seconds later. It does not fire for the status a session gets when an agent job's run ends.
+
+**`Agent session finished` or `Session status changed to…` with `Finished`?** The first fires every time an agent
+ends in a session, after a crash too, and with **Runner** picked after an agent job's run. The second fires when the session is
+marked Finished: a crash and a job's run do not fire it, and marking a session Finished by hand does.
+An Agents app that has no status Finished never fires the second.
 
 Under the picker the form says what the trigger comes to, e.g. "Runs at Mac login · Once per login,
 after the 2-minute warm-up.", "Runs when Pomade starts", "Runs on first open of blog", "Runs whenever
@@ -101,7 +110,8 @@ job's own session fires it again. So the end of a session of an agent job that i
 sessions fires no agent job — not itself and not another that follows. Scripts and git jobs fire as
 usual, since they start no session. A session you resumed in a tab is still the agent job's, so its
 end follows the same rule. The 10-in-10-minutes pause above stays behind it. A `Session status changed
-to…` hook fires for Runner's own sessions too: a status change is yours.
+to…` hook fires for Runner's own sessions too. An agent job on it does not start itself: the end of its run
+fires no status hook. If you then continue that run's session, close its tab or set its status, the hook fires once for that.
 
 ## In the job file
 
@@ -111,7 +121,7 @@ hook: { event: project-first-open, project: <project id> }     # no project = an
 hook: { event: project-opened, project: <project id> }         # every open; no project = any
 hook: { event: session-finished, project: <id>, agent: claude, started-by: [manual, runner] }
 hook: { event: session-finished, project: __workspace__ }      # sessions with no project
-hook: { event: session-status, status: done }                  # active · on-hold · done · done-skip
+hook: { event: session-status, status: done }                  # active · on-hold · finished · done · done-skip
 after: { job: photo-backup, result: failed }                   # done · failed · any
 after: { job: blog/pull, result: done, action: restart }   # on a service
 ```

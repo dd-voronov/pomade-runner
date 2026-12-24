@@ -246,6 +246,7 @@ describe("triggerWords", () => {
     expect(statusPicks("done")).toEqual([
       { value: "active", label: "Active" },
       { value: "on-hold", label: "On hold" },
+      { value: "finished", label: "Finished" },
       { value: "done", label: "Done" },
       { value: "done-skip", label: "Done–skip/Failed" },
     ]);
@@ -283,6 +284,7 @@ describe("triggerWords", () => {
     expect(hookBoxWords({ ...login, hookEvent: "session-finished", hookProject: WORKSPACE_PROJECT_ID }, SNAPSHOT, 2, PROJECTS).title).toBe("Runs after an agent session finishes in Workspace");
     expect(hookBoxWords({ ...login, hookEvent: "session-status" }, SNAPSHOT, 2, PROJECTS)).toEqual({ title: "Runs when a session is marked Done", sub: pomade });
     expect(hookBoxWords({ ...login, hookEvent: "session-status", hookStatus: "on-hold", hookAgent: "opus", hookProject: "p-gone" }, SNAPSHOT, 2, PROJECTS).title).toBe("Runs when an opus session is marked On hold in p-gone");
+    expect(hookBoxWords({ ...login, hookEvent: "session-status", hookStatus: "finished" }, SNAPSHOT, 2, PROJECTS).title).toBe("Runs when a session is marked Finished");
     expect(hookBoxWords(login, SNAPSHOT, 2, PROJECTS)).toEqual({ title: "Runs at Mac login", sub: "Once per login, after the 2-minute warm-up." });
     expect(hookBoxWords(login, SNAPSHOT, 0, PROJECTS).sub).toBe("Once per login, once the services are up.");
     expect(hookBoxWords(login, SNAPSHOT, null, PROJECTS).sub).toBe("Once per login, after the warm-up.");

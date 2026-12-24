@@ -6,6 +6,7 @@
 // and it publishes B for a Runner agent run that finished, as the real app does. A session that
 // ends fires "Agent session finished" with the session in the run's environment; a Runner agent
 // job finishing does not; marking a session Done runs the Session Analyzer on its transcript; a
+// session marked Finished fires the hook on that status, and one that ends Finished the hook on its end; a
 // payload that is not the contract's is ignored.
 
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
@@ -57,6 +58,7 @@ test.describe("the agents' hooks in Pomade", () => {
     await writeFile(join(folders.workspace, "Apps/pomade-runner/settings.yaml"), "warm-up: 0m\n");
     await writeFile(join(jobs, "lint.md"), script("Lint after session", 'echo "lint $POMADE_SESSION_ID $POMADE_AGENT $POMADE_PROJECT $POMADE_PROJECT_PATH $POMADE_SESSION_STATUS $POMADE_SESSION_TRANSCRIPT"', "{ event: session-finished, agent: claude }"));
     await writeFile(join(jobs, "analyzer.md"), script("Session Analyzer", 'echo "analyzing $POMADE_SESSION_ID"; cat "$POMADE_SESSION_TRANSCRIPT"', "{ event: session-status, status: done }"));
+    await writeFile(join(jobs, "wrap-up.md"), script("Wrap up", 'echo "wrap up $POMADE_SESSION_ID $POMADE_SESSION_STATUS"', "{ event: session-status, status: finished }"));
     await writeFile(join(jobs, "workspace-lint.md"), script("Workspace lint", 'echo "workspace lint $POMADE_SESSION_ID [$POMADE_PROJECT]"', `{ event: session-finished, project: ${WORKSPACE_PROJECT_ID} }`));
     await writeFile(join(jobs, "nightly.md"), `---\nkind: agent\nname: Nightly\nfolder: Projects/notes\nagent: claude\nschedule:\n  once: 2099-01-01 7:00\n---\nTidy the notes.\n`);
     await writeFile(join(jobs, "runner-follower.md"), script("Runner follower", 'echo "followed $POMADE_SESSION_ID"', "{ event: session-finished, started-by: [runner] }"));
@@ -170,6 +172,26 @@ test.describe("the agents' hooks in Pomade", () => {
     expect(record?.lastLines.join("\n")).toContain('analyzing s-done\n{"type":"user","message":"fix the build"}');
     expect(record && runTriggerWords(record)).toBe("hook: session marked Done");
     expect(record?.state).toBe("done");
+  });
+
+  test("5b · a session marked Finished fires the hook on that status alone; a session that ends with the status Finished fires Agent session finished alone", async () => {
+    const linted = (await history("lint")).length;
+    await publish("session.statusChanged", session({ sessionId: "s-finished", status: "finished", from: "active", to: "finished" }));
+    await expect.poll(async () => (await history("wrap-up")).length, { timeout: 30_000 }).toBe(1);
+    const [marked] = await history("wrap-up");
+    expect(marked?.lastLines.join("\n")).toContain("wrap up s-finished finished");
+    expect(marked && runTriggerWords(marked)).toBe("hook: session marked Finished");
+    expect(await history("lint")).toHaveLength(linted);
+
+    await publish("session.closed", session({ sessionId: "s-ended", status: "finished", reason: "tab-closed" }));
+    await expect.poll(async () => (await history("lint")).length, { timeout: 30_000 }).toBe(linted + 1);
+    const [ended] = await history("lint");
+    expect(ended?.lastLines.join("\n")).toContain("lint s-ended claude");
+    expect(ended && runTriggerWords(ended)).toBe("hook: agent session finished");
+    // Finished as the status before: the session is Active again.
+    await publish("session.statusChanged", session({ sessionId: "s-finished", status: "active", from: "finished", to: "active" }));
+    await expect.poll(() => scheduler?.output() ?? "").toContain("agent session s-finished (claude) status changed: finished → active");
+    expect(await history("wrap-up")).toHaveLength(1);
   });
 
   test("6 · a session in the Workspace bucket fires the hook limited to the Workspace; a session in a project, tested above, did not", async () => {

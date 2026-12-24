@@ -35,6 +35,13 @@ describe("the Agents app's session events", () => {
     expect(readStatusChanged({ ...base, from: "active", to: "on-hold" })).toBeNull();
   });
 
+  it("reads Finished as any other status: in B, and in C on either side", () => {
+    const finished = { ...base, status: "finished" };
+    expect(readSessionClosed({ ...finished, reason: "tab-closed" })).toEqual({ ...finished, reason: "tab-closed" });
+    expect(readStatusChanged({ ...finished, from: "active", to: "finished" })).toEqual({ ...finished, from: "active", to: "finished" });
+    expect(readStatusChanged({ ...base, status: "active", from: "finished", to: "active" })).toMatchObject({ from: "finished", to: "active" });
+  });
+
   it("refuses what is not the contract's", () => {
     const broken: Record<string, unknown>[] = [
       { sessionId: "" },

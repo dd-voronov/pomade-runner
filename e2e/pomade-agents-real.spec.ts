@@ -9,11 +9,13 @@
 // `run.started` accepted); `sessions.find` and `sessions.lastMessage` answer in the shapes Runner
 // reads; the app's B for the run (`run.finished` accepted) passes Runner's check and fires nothing;
 // `sessions.setStatus` to Done makes the app's C fire a Runner hook job on the session's transcript;
+// an agent job on the status Finished runs once for each change the user makes and never for its own
+// run's end, which the app tells no status of;
 // a click on a run's row in the Agents panel's Live now opens the run's terminal tab (Runner's
 // `run.started` names the run's keeper session as its `terminal`).
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
@@ -78,6 +80,7 @@ test.describe("Runner with the real Agents app", () => {
     await writeFile(join(jobs, "watched.md"), `---\nkind: agent\nname: Watched\nfolder: Projects/notes\nagent: claude\nschedule:\n  once: 2099-01-01 7:00\n---\nTidy the notes. [long]\n`);
     await writeFile(join(jobs, "analyzer.md"), `---\nkind: script\nname: Session Analyzer\nfolder: .\ncommand: 'echo "analyzing $POMADE_SESSION_ID in $POMADE_PROJECT"; cat "$POMADE_SESSION_TRANSCRIPT"'\nhook: { event: session-status, status: done }\nlow-priority: false\n---\n`);
     await writeFile(join(jobs, "lint.md"), `---\nkind: script\nname: Lint after session\nfolder: .\ncommand: echo lint\nhook: { event: session-finished }\nlow-priority: false\n---\n`);
+    await writeFile(join(jobs, "reviewer.md"), `---\nkind: agent\nname: Reviewer\nfolder: Projects/notes\nagent: claude\nhook: { event: session-status, status: finished }\noverlap: parallel\n---\nReview the session.\n`);
     app = await electron.launch({ executablePath: pomade.runtime, args: [pomade.main], env: pomadeEnv(folders, { POMADE_DEV_APPS: `${DIST};${resolve(REAL ?? "")}`, HOME: user }) });
     const page = await app.firstWindow();
     await page.waitForURL("**/index.html");
@@ -182,12 +185,13 @@ test.describe("Runner with the real Agents app", () => {
   });
 
   test("sessions.setStatus to Done: the app's C runs the Session Analyzer on the session's transcript", async () => {
+    test.setTimeout(90_000);
     expect(sessionId).not.toBe("");
     await expect
       .poll(
         async () => {
           try {
-            await call("sessions.setStatus", { ids: [sessionId], status: "done" });
+            await call("sessions.setStatus", { ids: [sessionId], status: "on-hold" });
             return "set";
           } catch (err) {
             return String(err);
@@ -196,12 +200,53 @@ test.describe("Runner with the real Agents app", () => {
         { timeout: 20_000 },
       )
       .toBe("set");
+    // The app may have made the run's session Done by itself, untold: On hold first, so that Done is a change.
+    await expect.poll(() => scheduler?.output() ?? "", { timeout: 15_000 }).toMatch(new RegExp(`agent session ${sessionId} \\(claude\\) status changed: .+ → on-hold`));
+    await call("sessions.setStatus", { ids: [sessionId], status: "done" });
     await expect.poll(async () => (await history("analyzer")).length, { timeout: 30_000 }).toBe(1);
     const [record] = await history("analyzer");
     expect(record && runTriggerWords(record)).toBe("hook: session marked Done");
     expect(record?.lastLines.join("\n")).toContain(`analyzing ${sessionId} in ${NOTES}`);
     expect(record?.lastLines.join("\n")).toContain('"text":"**Done.** Tidy the notes. [slow]"');
     expect(scheduler?.output()).not.toContain("ignored a pomade-agents:session.statusChanged");
+  });
+
+  test("an agent job on the status Finished does not start itself: its run's end tells no status; its session set Finished by the user, or continued, fires as any other", async () => {
+    test.setTimeout(180_000);
+    const statusLines = (id: string): string[] => (scheduler?.output() ?? "").split("\n").filter((line) => line.includes(`agent session ${id} (claude) status changed:`)).map((line) => line.slice(line.indexOf("changed: ") + "changed: ".length).trim());
+    const statusOf = async (id: string): Promise<string | undefined> => {
+      const text = await readFile(join(folders.workspace, `Apps/pomade-agents/sessions/${id}.yaml`), "utf8").catch(() => "");
+      return /^status: (.+)$/m.exec(text)?.[1];
+    };
+    const reviews = async (): Promise<string[]> => (await history("reviewer")).map((record) => record.agent?.sessionId ?? "");
+    /** Longer than the 5 s the app waits before it tells a change. */
+    const settle = (): Promise<void> => new Promise((done) => setTimeout(done, 8_000));
+
+    await call("sessions.setStatus", { ids: [sessionId], status: "finished" });
+    await expect.poll(async () => (await reviews()).length, { timeout: 40_000 }).toBe(1);
+    const [first = ""] = await reviews();
+    // The app moved the run's session by itself, and told nobody.
+    await expect.poll(() => statusOf(first), { timeout: 15_000 }).toMatch(/^(done|finished)$/);
+    await settle();
+    expect(statusLines(first)).toEqual([]);
+    expect(await reviews()).toEqual([first]);
+
+    // The user goes on in the run's session: a new turn makes it Active, which the app tells.
+    const transcript = join(user, ".claude/projects", notes.replace(/[^a-zA-Z0-9]/g, "-"), `${first}.jsonl`);
+    const at = new Date().toISOString();
+    await appendFile(transcript, `${JSON.stringify({ type: "user", sessionId: first, cwd: notes, timestamp: at, message: { role: "user", content: "One more thing" } })}\n`);
+    await expect.poll(() => statusLines(first).map((line) => line.replace(/^.*→ /, "")), { timeout: 20_000 }).toEqual(["active"]);
+    expect(await reviews()).toEqual([first]);
+
+    // Finished again: one more run, and that run's end again tells nothing.
+    await call("sessions.setStatus", { ids: [first], status: "finished" });
+    await expect.poll(async () => (await reviews()).length, { timeout: 40_000 }).toBe(2);
+    const [second = ""] = await reviews();
+    await expect.poll(() => statusOf(second), { timeout: 15_000 }).toMatch(/^(done|finished)$/);
+    await settle();
+    expect(statusLines(second)).toEqual([]);
+    expect(await reviews()).toEqual([second, first]);
+    expect(scheduler?.output()).not.toContain("ignored a pomade-agents:session.");
   });
 
   test("a click on the run's row in Live now opens the run's terminal tab, attached to its keeper session", async () => {

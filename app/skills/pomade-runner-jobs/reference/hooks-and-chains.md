@@ -14,13 +14,16 @@ listening is not caught up.
 | `project-opened` | every time a project becomes the active one in Pomade, its first open included | `project` (none = any project) |
 | `project-created` | a project is created in Pomade | — |
 | `session-finished` | an agent session ends: the user's (default) and, with `started-by`, an agent job's | `project`, `agent` (a roster id), `started-by` |
-| `session-status` | the user changes a session's status to `status` in the Agents app (Runner's sessions too) | `status` (required: `active` · `on-hold` · `done` · `done-skip`), `project`, `agent` |
+| `session-status` | a session's status changes to `status` in the Agents app (Runner's sessions too): the user changes it, or the app does — a closed tab makes an Active session `finished`, a new turn makes it `active`; not at the end of an agent job's run | `status` (required: `active` · `on-hold` · `finished` · `done` · `done-skip`), `project`, `agent` |
 
 - **`project`** on the two session hooks may also be `__workspace__`: the hook then fires only for
   sessions with no project (the Workspace).
 - **`started-by`** — a list of who started the sessions a `session-finished` hook fires for:
   `manual` (the user) and `runner` (an agent job, a resumed run included); default `[manual]`.
   A single word is a list of one.
+- **`session-finished` or `status: finished`?** `session-finished` fires at every end of an agent's
+  process, a crash and (with `runner`) a job's run included. `status: finished` fires when the
+  session is marked Finished, by the app or the user; a crash and a run's end do not fire it.
 - **No loops through sessions:** the end of the run of an agent job that itself follows Runner's
   sessions (`started-by` with `runner`) fires no agent job — itself or another; scripts and git
   jobs still fire.

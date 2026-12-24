@@ -49,7 +49,7 @@ Detail of the [`scheduler`](scheduler.md) module: triggers. The summary is in
 | Project X opened (every time) | `event: project-opened` | platform event bus (`project.changed`) | every time a project becomes the active one, its first open included; `project` filter as above |
 | Project created | `event: project-created` | platform event bus (`project.created`) | — |
 | Agent session finished | `event: session-finished` | `pomade-agents` event B | `started-by` picks whose sessions fire it: the person's (default) and Runner's; the loop guard stops an agent job that follows Runner's sessions from firing another |
-| Session status changed to X | `event: session-status` | `pomade-agents` event C | always fires: it is a user action |
+| Session status changed to X | `event: session-status` | `pomade-agents` event C | fires for every session, Runner's too; the Agents app tells of no status a run's end sets, so an agent job cannot fire itself |
 | Another job finished (done / failed / any) | `after: { job, result }` | Runner | a **chain** |
 
 **Firing hooks** (`src/scheduler/hooks.ts`, `runs.ts`):
@@ -131,8 +131,17 @@ Detail of the [`scheduler`](scheduler.md) module: triggers. The summary is in
       and git jobs fire as always: they start no session. The session's job is found by the
       event's `job` (the job's name, unique among jobs). The 10-in-10-minutes safety net
       stays behind it.
-  - **Session status changed to X** fires on C when its `status` is the event's `to`. It always
-    fires, a session Runner started too: a status change is the Owner's.
+  - **Session status changed to X** fires on C when its `status` is the event's `to`. It fires
+    for a session Runner started too, whoever changed the status: the user, or the Agents app itself —
+    an Active session whose tab closed or whose agent quit becomes Finished, a new turn makes a
+    Finished, On hold or Done one Active, a provider's closed task makes one Done.
+    - **No loop guard for C.** The Agents app publishes no change that the end of a Runner run makes
+      (its CONTRACTS "Published events", C, "Not told"), and a run's session starts Active, which is no change.
+      So the run of an agent job fired by a status tells of no status by itself: the job cannot
+      start itself. A change the user causes later in that run's session — a new turn, the closed tab,
+      a status set by hand — fires the job once, and that run again tells nothing. So does a run whose end the Agents app
+      did not hear: its session, still Active, becomes Finished after 3 quiet days. A job
+      whose own work changes a status is left to the 10-in-10-minutes safety net.
   - Both filter on the session's project (its stable id; a session in the Workspace bucket has none,
     and the scheduler gives it `WORKSPACE_PROJECT_ID`: a hook without a project filter takes it, so
     does one with `project: __workspace__`, no other project filter does) and its agent (roster id).

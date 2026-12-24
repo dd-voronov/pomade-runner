@@ -154,7 +154,7 @@ export interface RunnerOffer {
   created(project: ProjectRecord): void;
   /** An agent session's process ended (`pomade-agents:session.closed`). */
   sessionClosed(event: SessionClosed): void;
-  /** The Owner changed a session's status (`pomade-agents:session.statusChanged`). */
+  /** A session's status changed, by the user or by the Agents app itself (`pomade-agents:session.statusChanged`). */
   statusChanged(event: StatusChanged): void;
   log(message: string): void;
 }

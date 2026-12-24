@@ -51,7 +51,7 @@ the job file's summary — location, why Markdown, readers and writers, an examp
 - Values are read as YAML 1.2 core: `7:00` and `2026-11-20` are text, `yes` is not `true`.
 - Hook filters by event: `project-first-open` and `project-opened` take `project` (none = any project);
   `session-finished` takes `project`, `agent` and `started-by`; `session-status` needs `status` (`active` ·
-  `on-hold` · `done` · `done-skip`, the statuses of `pomade-agents`) and takes `project` and `agent`;
+  `on-hold` · `finished` · `done` · `done-skip`, the statuses of `pomade-agents`) and takes `project` and `agent`;
   the other events take none. On the two agent session hooks `project` may also be Pomade's
   Workspace project id (`WORKSPACE_PROJECT_ID`, `__workspace__`): the hook then fires only for
   sessions with no project.

@@ -3332,7 +3332,7 @@ test.describe("the Script form and the schedule picker", () => {
     await frame.getByTestId("trigger-choice").getByRole("button", { name: "When something happens" }).click();
     await frame.getByTestId("hook-event").selectOption({ label: "Session status changed to…" });
     const status = frame.getByTestId("hook-status");
-    await expect(status.locator("option")).toHaveText(["Active", "On hold", "Done", "Done–skip/Failed"]);
+    await expect(status.locator("option")).toHaveText(["Active", "On hold", "Finished", "Done", "Done–skip/Failed"]);
     await expect(status).toHaveValue("done");
     await expect(frame.getByTestId("hook-box").getByRole("combobox")).toHaveCount(3);
     await expect(frame.getByTestId("hook-box").getByRole("combobox", { name: "Status" })).toBeVisible();
@@ -3341,6 +3341,9 @@ test.describe("the Script form and the schedule picker", () => {
     await expect(frame.getByRole("tooltip")).toHaveText(HELP["hk.session-status"].join(""));
     await frame.getByTestId("hook-words").hover();
     await shoot(page, "tab-form-hook-session-status");
+    await status.selectOption({ label: "Finished" });
+    await expect(frame.getByTestId("hook-words")).toHaveText(`Runs when a session is marked Finished${pomade}`);
+    await shoot(page, "tab-form-hook-session-status-finished");
     await status.selectOption({ label: "On hold" });
     await frame.getByTestId("hook-agent").selectOption({ label: "codex" });
     await expect(frame.getByTestId("hook-words")).toHaveText(`Runs when a codex session is marked On hold${pomade}`);

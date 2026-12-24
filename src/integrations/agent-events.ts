@@ -1,6 +1,6 @@
 // The Agents app's (`pomade-agents`) session events as Runner hears them on Pomade's bus: B
-// `session.closed` (an agent session's process ended) and C `session.statusChanged` (the Owner
-// changed a session's status). The contract is the Agents app's — `../pomade-agents/docs/CONTRACTS.md`
+// `session.closed` (an agent session's process ended) and C `session.statusChanged` (a session's
+// status changed, by the user or by the Agents app itself). The contract is the Agents app's — `../pomade-agents/docs/CONTRACTS.md`
 // "Published events": names, payloads, and that a `reason` a subscriber does not know is an end too.
 // Every payload is checked here before Runner trusts it; one that is not the contract's shape is
 // `null`, which the caller logs and ignores. Pure.
