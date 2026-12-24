@@ -232,7 +232,7 @@ Detail of the [`ui`](ui.md) module: its surfaces. The summary is in
     in minutes under an hour. A refusal puts the value back and says why under the row. The
     settings file's own problems are listed over the cards.
   - **Notifications:** a read-only row with a status (`environment.get`) — the macOS notification
-    permission.
+    permission; blocked, its note says how to turn it on.
   - **Agents:** **Skills folder** — the `skills-folder` setting in a one-line text field, written
     field-only (`settings.set`) on Enter or when the field is left; Escape puts the file's value
     back, empty writes the default, a refusal puts the value back and says why under the row.

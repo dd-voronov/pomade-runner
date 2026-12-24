@@ -26,7 +26,8 @@ scheduler then keeps a copy of its job skill in your workspace's skills folder (
 unless you change it in Settings), so an agent can write jobs for you once you give it the skill.
 Runner gives the skill to no agent: link or copy it into the skills of the agents you choose, by hand or
 in the Agents app. `./install` is also the update step. `./install --stable` installs into the stable
-Pomade. `./uninstall` removes the app and the skill copy.
+Pomade. `./uninstall` removes the app, the skill copy and the small
+"Runner" app that shows macOS notifications.
 
 Runner finds your workspace through Pomade. With no workspace recorded the scheduler waits and writes
 nothing; open Pomade once.

@@ -145,7 +145,7 @@ means the default.
 | Load | **Warm-up after login or wake** | 0–60 min | 2 min |
 | Load | **Long-run warning** | steps by hour: 1–24 hours | 3 hours |
 | History | **Keep history and output** | 1–365 days | 30 |
-| Notifications | **macOS notifications while Pomade is closed** | read-only: `Allowed` · `Blocked` · `Not asked yet` · `Not available yet` | — |
+| Notifications | **macOS notifications while Pomade is closed** | read-only: `Allowed` · `Blocked` (turn it on in System Settings ▸ Notifications ▸ Runner) · `Not asked yet` · `Not available yet` | — |
 | Agents | **Skills folder** | a folder inside the workspace, relative to its root; changing it moves Runner's skill there | `Knowledge/_skills/apps/` |
 | Agents | **Job skill for agents** | read-only: `In place` · `Not written`, with where the skill's file is and **Show in Files**; Runner gives it to no agent — which agents get it is your choice | — |
 | Files | **Workspace settings** · **Job files** | **Open file** (once the file exists) · **Show in Files** | — |

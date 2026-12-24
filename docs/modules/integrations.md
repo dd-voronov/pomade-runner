@@ -8,9 +8,10 @@ kind: reference
 # Module: integrations
 
 Everything that crosses the app boundary: agent jobs (`pomade-agents`), git jobs (`pomade-git`), platform events and
-notifications, Runner's published API and events, Pomade opened for an agent run. Its file map is in
+notifications, Runner's published API and events, Pomade opened for an agent run or a click, macOS
+notifications. Its file map is in
 [`index.md`](index.md); the summary and what Runner uses are in [ARCHITECTURE](../ARCHITECTURE.md) "Interfaces".
-This page is what Runner offers, in full.
+This page is what Runner offers, in full, and how it reaches macOS's notifications.
 
 ## Design
 
@@ -55,7 +56,7 @@ This page is what Runner offers, in full.
   **`settings.changed`** tells Runner's frames to ask again. **`environment.get`** →
   `EnvironmentReport` (`isEnvironmentReport`, `src/scheduler/environment.ts`): what the Settings
   view shows read-only about the Mac — `notifications` (`allowed`, `denied`, `not-asked`, or
-  `unavailable`: the scheduler posts no native notification) and `skill` (`folder`: the skill's
+  `unavailable`: this scheduler has no notification helper, or it has not answered yet) and `skill` (`folder`: the skill's
   copy, workspace-relative, `<skills-folder>/pomade-runner-jobs`; `problem`: why it could not be
   written there, or `null`).
 - **`jobs.forRepo`** through the broker, to any caller — Pomade's Git panel asks as `pomade`
@@ -98,3 +99,42 @@ This page is what Runner offers, in full.
   - `pomade-agents` subscribes (its "agent live here?" and event B use them), and never calls
     Runner.
 - **The `pomade-runner` command.**
+
+## Native notifications
+
+What is posted, and when it goes, is the scheduler's: [notifications](scheduler-notifications.md)
+"While Pomade is closed". Here is how it reaches macOS.
+
+- **The helper** (`notifier/`, Swift): an app bundle named "Runner"
+  (`io.github.dd-voronov.pomade-runner`, `LSUIElement`). `main.swift` posts, removes, asks for the
+  permission and takes clicks; `control.swift` speaks the scheduler's control protocol; `place.swift`
+  says where it may run. Opened, it reports the permission and what is shown (`notifier`) and follows
+  the orders in the answer; with nothing to do for 5 seconds it quits. Its notifications are silent.
+- **Reaching it** (`notifierFor`, `notifier.ts`): the scheduler wakes it with `open -g`, so the app in
+  front stays there. One that runs already asks again by the same step.
+- **The guard.** The real helper posts on the person's screen and makes macOS ask them, so only an
+  installed Runner reaches it:
+  - the scheduler uses it only when `NODE_ENV` is not `test`, launchd started it (parent 1), and its
+    user data is `Pomade` or `pomade-dev` under the account's own home — read from the account, not
+    from `HOME`. Otherwise it logs "macOS notifications: off — <why>" and places no copy;
+  - the helper exits (78) before it touches notifications unless it runs as that user data's copy;
+  - the build ships it as `notifier/`, not as an `.app`.
+- **The stand-in:** `POMADE_RUNNER_NOTIFIER` names a program started in its place, with the control
+  socket's path as its argument (`e2e/fixtures/fake-notifier.mjs`).
+- **The stable copy** (`placeNotifier`, `notifier-place.ts`): `Runner.app` in the state folder, made
+  anew only when the build's helper differs (`notifier.json` holds the digest), so macOS sees one app,
+  with its permission, over updates. The same sources build to the same bytes. A copy whose signature
+  did not survive the way is signed again. `./uninstall` removes it.
+- **A click** (`notificationClicked`) goes to the scheduler whose socket the notification names, so a
+  dev and a stable Runner never answer each other's; the helper looks for a restarting one for 40
+  seconds. The scheduler answers with Pomade's app at once and opens the item once Pomade is ready
+  (`show()`, `pomade-open.ts`, which waits for Pomade and not for the Agents app, and shares a launch
+  under way with agent runs). The helper, which holds the click's right to put an app in front, hands
+  it to Pomade.
+
+Tests: `notifier.test.ts` (the guard's conditions, the helper's own refusal, the copy),
+`pomade-open.test.ts`; `native.spec.ts`, `pomade-native.spec.ts`, `install.spec.ts`. No test runs the
+real helper past its guard: macOS's question, a real notification and a real click are tried by hand.
+
+Known limits: the signature is ad hoc, so an update that changes the helper may make macOS ask for the
+permission again. Removing Runner inside Pomade leaves the copy in the state folder.

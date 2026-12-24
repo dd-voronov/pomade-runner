@@ -56,13 +56,14 @@ for each project whose folder changed, one after another:
   History is never rewritten: the old id → new id is kept in `renamed.json` in the records folder,
   and a job's history takes in every id it had.
 
-**The scheduler's control socket.** The command reaches the scheduler over the scheduler's own
-unix socket, `<userData>/app-state/pomade-runner/scheduler.sock`, so it works with Pomade closed:
+**The scheduler's control socket.** The command and the notification helper reach the scheduler
+over its own unix socket, `<userData>/app-state/pomade-runner/scheduler.sock`, so it works with Pomade closed:
 - **Protocol:** one JSON object per line, request → response; `src/scheduler/control/protocol.ts`
   is the one definition both sides import. A request names the protocol version it speaks and
   every response carries the scheduler's; a mismatch is answered with an error that says both. An
   older scheduler answers a method it does not have with `unknown-method`.
-- **Methods:** `status` (the scheduler: version, pid, start, last tick on its clock, Pomade link) ·
+- **Methods:** `notifier` (the notification helper's report, answered with its orders) ·
+  `notificationClicked { item }` (a click; answers Pomade's app) · `status` (the scheduler: version, pid, start, last tick on its clock, Pomade link) ·
   `sessions` (the keeper's state and every session with its job, run and output log;
   `pomade-runner sessions` prints it) · `services` (the keeper's state and every service: its
   `ServiceStatus`; `pomade-runner services` prints it) · `run { job }` (Run now: a script's run,

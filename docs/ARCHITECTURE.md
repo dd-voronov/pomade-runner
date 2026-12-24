@@ -34,6 +34,7 @@ skipped.
 |---|---|---|
 | UI | React 19, CSS modules over `src/ui/tokens.css`, bundled by Vite | the tab grows into several views and a form with many dependent fields: component state and composition carry that; Pomade's renderer is React with CSS modules and tokens, so the look and the habits are shared; no UI framework on top |
 | Scheduler, keeper, command | Node programs on Pomade's runtime (Electron in Node mode), each bundled by esbuild into one `.mjs` file with everything it imports; the four packages the keeper loads at run time ship beside them | an installed copy has no `node_modules` of the repo; one file per entry runs from the build folder alone |
+| Notification helper | Swift, compiled with `swiftc` from Apple's command line tools and signed ad hoc by `npm run build`; Apple silicon | macOS shows a notification, and gives its click back, only for an app, which a Node program is not |
 | Tests | vitest for logic; Playwright for the built app — the UI in `pomade-kit`'s fake host, the scheduler and command as processes, Runner hosted by a real Pomade, the install script | the family's split: input matrices in vitest, behavior through the real thing in e2e |
 | Lint | ESLint flat config, type-aware typescript-eslint with hand-picked rules, React's hook rules, Playwright's rules | the platform's approach: silent bug classes, not style |
 
@@ -44,6 +45,7 @@ skipped.
 | **UI** | the Runner side panel and the Runner tab, in Pomade (`pomade-app://pomade-runner/`) | hidden-not-unmounted, like every pane |
 | **Scheduler** | the always-on backend: loads job files; supervises the services; evaluates triggers; applies missed-run, queue and load policies; starts the keeper and starts runs through it as its owner; writes history; posts notices; publishes events; serves Runner's API | a login item (launchd) that keeps running when Pomade quits; updated and restarted freely; reconnects to the keeper and its running sessions on restart |
 | **Keeper** | `pomade-kit/keeper`, run as Runner's own detached process (`backend/keeper.mjs`): holds every service's and run's terminal session (PTY); serves the attach protocol Pomade tabs use; reports exits | started by the scheduler (`startKeeper`), and started again when it dies; does not notice a scheduler restart or update; a keeper update hands the open PTYs to the new keeper process, so sessions keep running |
+| **Notification helper** | a small background app named "Runner", no window and no Dock icon: posts and removes Runner's macOS notifications while Pomade is closed, and passes their clicks back; it decides nothing | the scheduler keeps a copy in the state folder and opens it; it asks the scheduler over the control socket what to do and quits when there is nothing left; a click starts it again |
 | **`pomade-runner` command** | checks job files; lists jobs, projects, runs, history, services and sessions; runs, stops, restarts, enables and disables a job; sets the switch; settles missed runs — every subcommand in [`user-guide/command.md`](user-guide/command.md) | on `PATH` via `~/.pomade/bin`; reads the job files and the settings and talks to the scheduler directly, so it works with Pomade closed |
 | **Skill** | `pomade-runner-jobs` teaches agents the job format and location | master in `app/skills/pomade-runner-jobs/` — a short `SKILL.md` and the reference files it links (`reference/`) — shipped in the build at `skills/pomade-runner-jobs` (the manifest's `skills`); the scheduler keeps a copy in the workspace's skills folder, and gives it to no agent |
 
@@ -72,7 +74,7 @@ beside it.
 | `scheduler` | the always-on backend (login item): triggers (schedules, hooks, chains), the loop guard, missed-run policies, the start queue and load control, the run lifecycle for scripts, agents and git (an agent run's keychain check, its waits for you and for its background work, how its end reads), history and captured output (a run's output with the program's colours and bold, `terminal-text.ts`), Needs you, the workspace settings, project moves, deleting a job, the control socket | `src/scheduler/` — [`modules/scheduler.md`](modules/scheduler.md) |
 | `jobs` | the job file format (the `description` field included), loading and watching the jobs folder, validation, writing job files field-only (a multi-line description as a literal block), a trigger in words, the `pomade-runner` command, the agent skill's copy in the skills folder | `src/jobs/` — [`modules/jobs.md`](modules/jobs.md); the command in `src/jobs/cli/`; the skill's master copy in `app/skills/pomade-runner-jobs/` |
 | `ui` | the side panel, the Runner tab (Jobs · History · Services · Settings), the job form, result cards, the output tab (a run's output in the program's colours, `OutputText.tsx`), the help tooltips, the design-system kit | `src/ui/` — [`modules/ui.md`](modules/ui.md) |
-| `integrations` | everything that crosses the app boundary: agent jobs (`pomade-agents`), git jobs (`pomade-git`), platform events and notifications, Runner's published API and events, Pomade opened for an agent run, native macOS notifications | `src/integrations/` — [`modules/integrations.md`](modules/integrations.md) |
+| `integrations` | everything that crosses the app boundary: agent jobs (`pomade-agents`), git jobs (`pomade-git`), platform events and notifications, Runner's published API and events, Pomade opened for an agent run, native macOS notifications | `src/integrations/`, `notifier/` (Swift) — [`modules/integrations.md`](modules/integrations.md) |
 | `meta` | the app's static files, the build and install scripts, what every module shares, the test suites | `app/`; `scripts/`; `install`, `uninstall`; the configs at the root; `src/app.ts`, `src/locations.ts`; `e2e/` |
 
 **The build folder** (`dist/`, what `pomade apps install` copies):
@@ -85,6 +87,7 @@ beside it.
 | `backend/keeper.mjs` | the keeper's entry, which the scheduler starts with the keeper's version as its argument |
 | `node_modules/` | what the keeper loads with `require` at run time, which a bundle cannot carry: `node-pty` (`package.json`, `lib/`, `prebuilds/darwin-*` — its binary is N-API, so it loads in any Pomade runtime with no rebuild; the build sets its helper's executable bit), `@xterm/headless`, `@xterm/addon-serialize`, `@xterm/addon-unicode11` — the versions `pomade-kit` resolves |
 | `cli/pomade-runner.mjs` | the `pomade-runner` command |
+| `notifier/` | the notification helper's app bundle, under a name without `.app`: it runs only as the scheduler's copy |
 | `skills/pomade-runner-jobs/` | the agent skill, from `app/skills/` (the manifest's `skills`; the build checks each folder has its `SKILL.md`) |
 
 **The docs** (`docs/`, and `README.md` at the root — what is in the box, develop, test, install, the
@@ -101,7 +104,7 @@ dev link):
 | [`modules/scheduler-triggers.md`](modules/scheduler-triggers.md) | schedules, hooks and firing them, chains, a run's context, the loop guard |
 | [`modules/scheduler-runs.md`](modules/scheduler-runs.md) | a run's states and execution, a script's run, agent runs, git runs, History |
 | [`modules/scheduler-missed-runs-and-load.md`](modules/scheduler-missed-runs-and-load.md) | last alive, wake, missed-run policies, the queue and slots, the switch, warm-up, time limits |
-| [`modules/scheduler-notifications.md`](modules/scheduler-notifications.md) | Notify me, Needs you, notices and the badge |
+| [`modules/scheduler-notifications.md`](modules/scheduler-notifications.md) | Notify me, Needs you, notices and the badge, macOS notifications while Pomade is closed |
 | [`modules/scheduler-workspace.md`](modules/scheduler-workspace.md) | the scheduler's workspace, the one-time move of the records, Project renamed, the control socket |
 | [`modules/ui-surfaces.md`](modules/ui-surfaces.md) | the ui's surfaces — the side panel, the Runner tab and its routes, the output tab, frames, the result card, Open in Git, help, theme |
 | [`modules/ui-job-form.md`](modules/ui-job-form.md) | the job form in full |
@@ -297,6 +300,8 @@ Runner writes in two folders, both named only in `src/locations.ts`, each with i
 | The Pomade start each workspace's Pomade started hooks fired for, and the projects opened in it | `<userData>/app-state/pomade-runner/pomade-started.json` |
 | The login session the scheduler last acted on (a Mac login is a start at another) | `<userData>/app-state/pomade-runner/login.json` |
 | Where this Mac put the agent skill's copy last | `<userData>/app-state/pomade-runner/skill.json` |
+| The notification helper's copy, and the digest of the build's helper it was made from | `<userData>/app-state/pomade-runner/Runner.app`, `notifier.json` beside it |
+| macOS notifications: the permission last heard, what is due and what is shown | `<userData>/app-state/pomade-runner/notifications.json` |
 | The keeper's own state (session records, exit statuses, `keeper.log`) and its stdout and stderr (`keeper.out`) | `<userData>/app-state/pomade-runner/keeper/` |
 | Scheduler log (its stdout and stderr) | `<userData>/app-logs/pomade-runner/backend.log` |
 | Scheduler control socket | `<userData>/app-state/pomade-runner/scheduler.sock` |
@@ -371,7 +376,9 @@ Full design: [`modules/scheduler-missed-runs-and-load.md`](modules/scheduler-mis
 Each run's notice follows the job's **Notify me**: always, on failure, or never. A notice opens the
 run's result card, or a waiting agent run's terminal tab. **Needs you** holds what waits for the
 Owner — a failed run, a run waiting for you, a missed run waiting for a choice, a long run — with
-the badge counting it. Full design: [`modules/scheduler-notifications.md`](modules/scheduler-notifications.md).
+the badge counting it. While Pomade is closed every notice waits in Pomade's queue; one about a
+Needs-you item, except a failed run, is shown as a macOS notification instead, and its click opens
+Pomade at the item. Full design: [`modules/scheduler-notifications.md`](modules/scheduler-notifications.md).
 
 ## UI
 

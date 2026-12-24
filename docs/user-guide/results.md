@@ -165,9 +165,17 @@ job and the result ("Backup failed", "exit 3 · <its last line>"); its click ope
 Runner does not know").
 
 While Pomade runs, notices appear in Pomade and the Runner icon carries a red badge with the Needs-you
-count. While Pomade is closed, notices wait in Pomade's queue and show at your next launch; Needs-you
-items also post a native macOS notification, whose click opens Pomade at the item (Settings shows the
-permission). A notification for a run waiting at a prompt opens its terminal tab at the prompt.
+count. While Pomade is closed, notices wait in Pomade's queue and show at your next launch.
+
+**macOS notifications.** While Pomade is closed, these show as a macOS notification from "Runner"
+instead, without a sound: a run waiting for you, a missed run of a Wait for me job, a service that gave
+up, a job paused as a loop, a long-run warning. A failed run waits for the next launch. The first time,
+macOS asks whether Runner may send notifications: choose **Allow**. Refused or not answered, the notice
+waits for the next launch as any other; [Settings](missed-runs-and-load.md) shows the permission.
+
+A click opens Pomade at the item: a waiting run's terminal tab, the card of a missed or long run, the
+Runner tab for the others. A notification goes away when its item is settled, and all of them when
+Pomade opens; Pomade does not show them again, and the items stay in Needs you.
 
 ## Next up and Running now
 

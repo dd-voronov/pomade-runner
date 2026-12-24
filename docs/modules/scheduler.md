@@ -208,7 +208,7 @@ are in ARCHITECTURE. This page is the code map and what a change must keep true.
   them as plain text),
   `runs.json`, `switch.json`, `needs-you.json`, `services.json`, `renamed.json` in the workspace's records
   folder; sessions, projects, crash counts (and the crash window going), the Pomade start and the
-  login session acted on (`login.json`) in the machine-local state folder.
+  login session acted on (`login.json`), and the macOS notifications (`notifications.json`) in the machine-local state folder.
 - **Needs you and notices** (`needs-you.ts`) — one item per failed job; items for a service that gave up
   (with why its last start failed, and whether it has a session), a missed run that waits, an agent run waiting for you (at a prompt, at a question, at the consent, at a screen Runner does not know, or one that has not started), a long run, a loop-guard pause.
 - **Settings** (`settings.ts` pure, `settings-file.ts` read each tick and written field-only).
@@ -238,6 +238,7 @@ are in ARCHITECTURE. This page is the code map and what a change must keep true.
 | `project-moves.ts` | following a project renamed or moved: job files' `folder:`, the jobs sub-folder, the jobs' state |
 | `projects.ts` | Pomade's projects as last heard, in `projects.json` |
 | `needs-you.ts` | Needs-you items and the notices runs make |
+| `native-notices.ts` | macOS notifications while Pomade is closed: what is due, posted and removed, the permission last heard, in `notifications.json` |
 | `delete.ts` | `jobs.delete`: stop a running service, refuse while a run is going, remove the file |
 | `settings.ts`, `settings-file.ts` | the five workspace settings: validation (pure); the file read and written |
 | `environment.ts`, `read-environment.ts` | what Settings shows about the Mac (notification permission, where the skill's copy is): the shared type and check (pure); reading it from the Mac |
@@ -301,10 +302,10 @@ are in ARCHITECTURE. This page is the code map and what a change must keep true.
 
 Unit (vitest), beside the files: `agent-runs`, `chains`, `clock`, `login-session`, `control/protocol`,
 `delete`, `environment`, `git-runs`, `history`, `hooks`, `hooks-chains`, `load`, `loop-guard`, `missed`, `model`,
-`needs-you`, `project-moves`, `queue`, `read-environment`, `records-move`, `renamed`, `runs`, `scheduler`, `settings`,
+`native-notices`, `needs-you`, `project-moves`, `queue`, `read-environment`, `records-move`, `renamed`, `runs`, `scheduler`, `settings`,
 `settings-file`, `terminal-text`, `triggers`, `workspace-follow`. E2E: `background`, `runs`, `load`, `chains`, `git`,
-`services` (processes, Pomade closed); `pomade`, `pomade-hooks`, `pomade-agent-hooks`, `pomade-agents`,
-`pomade-agents-real`, `pomade-open`, `pomade-load`, `pomade-git`, `pomade-lifetimes` (a real Pomade).
+`services`, `native` (processes, Pomade closed); `pomade`, `pomade-hooks`, `pomade-agent-hooks`, `pomade-agents`,
+`pomade-agents-real`, `pomade-open`, `pomade-native`, `pomade-load`, `pomade-git`, `pomade-lifetimes` (a real Pomade).
 
 Every process a spec starts runs on a throwaway `HOME` and a clean environment (`cleanEnv`,
 `e2e/support/env.ts`): nothing the person's own places name is inherited, and the person's home
@@ -312,6 +313,7 @@ folder is refused.
 
 Environment seams of the scheduler process, for tests: `POMADE_RUNNER_TICK_MS`, `POMADE_RUNNER_CLOCK`,
 `POMADE_RUNNER_CLOCK_RATE` (`clock.ts`), `POMADE_RUNNER_QUIT_GRACE_MS` (Pomade's quit grace),
+`POMADE_RUNNER_NOTIFIER` (`src/integrations/notifier.ts`: a stand-in for the notification helper),
 `POMADE_RUNNER_NOT_STARTED_MS` (`agent-runs.ts`: how long an agent has to start working),
 `POMADE_RUNNER_LOGIN_SESSION` (`login-session.ts`: the login session in place of the Mac's — a simulated log-out is the scheduler stopped, this changed, the keeper kept or stopped, the scheduler started) and
 `POMADE_RUNNER_KEYCHAIN_CHECK` (`keeper/keychain.ts`: a command line the keychain check runs in place of

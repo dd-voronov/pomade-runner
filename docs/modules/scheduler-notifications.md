@@ -1,7 +1,7 @@
 ---
 doc: docs/modules/scheduler-notifications.md
 audience: engineers, product
-holds: notifications in full — Notify me, Needs you, notices and the badge
+holds: notifications in full — Notify me, Needs you, notices and the badge, macOS notifications while Pomade is closed
 kind: reference
 ---
 
@@ -68,6 +68,31 @@ Detail of the [`scheduler`](scheduler.md) module: notifications. The summary is 
   with the Needs-you count while Needs you is non-empty. Pomade keeps a badge only while it runs:
   the scheduler sets it on every connection, when Pomade is ready (`pomade.ready`) and on every
   change.
-- **While Pomade is closed:**
-  - notices wait in the platform queue and show on the next launch;
-  - "needs you" items also post a native macOS notification, whose click opens Pomade at the item.
+
+## While Pomade is closed
+
+Notices wait in the platform queue and show on the next launch. One about a Needs-you item is shown as
+a macOS notification instead (`native-notices.ts`): an agent run waiting for you, a wait-for-me missed
+run, a service that gave up, a loop-guard pause, a long-run warning. A failed run's waits in the queue.
+How the notification helper is reached is in [integrations](integrations.md) "Native notifications".
+
+- **Queue first.** The notice goes into the queue with a key of its own and is **due** while its item is
+  open. Once the helper says macOS took it, it is **posted** and withdrawn from the queue. Whatever goes
+  wrong before — no helper, a refused permission, a question nobody answers — leaves it in the queue:
+  nothing is lost, and nothing is shown twice.
+- **Closed** means Pomade's quit grace (15 s) is over and its socket does not answer, asked again right
+  before the orders to post. An item noticed within the grace is posted at its end.
+- **Orders.** The scheduler wakes the helper when there is something new to post or remove; the helper
+  reports and gets what holds then. So an "Allow" given hours later posts only what still needs the
+  person.
+- **Permission:** asked the first time something is due. Refused, Settings says how to turn it on
+  (`environment.get`); opening Settings makes the helper report it again, and asks the person nothing.
+- **Removal:** a notification goes when its item is resolved, and all of them go once Pomade is up.
+- **A click** opens what the notice's click opens (`itemAction`), as the item is once Pomade is ready: a
+  waiting run's terminal tab, the card of a missed or long run, the Runner tab for a service that gave
+  up, a paused job, or an item that is gone.
+- What is due, what is shown and the permission last heard are in `notifications.json` in the state
+  folder: a restarted scheduler still removes what an earlier one posted.
+
+Known limits: an item Pomade already noticed is not posted when Pomade quits. A permission allowed later
+in System Settings posts an earlier notice only once something new is due.

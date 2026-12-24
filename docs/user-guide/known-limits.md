@@ -35,6 +35,16 @@ kind: reference
   macOS keychain and replaces it before an agent run, but what cuts a keeper off from the keychain is
   not known, so it can happen again. The replacement waits for the runs going to end, because it ends
   them.
+- **macOS notifications start about 15 seconds after Pomade quits.** What needs you in those seconds is
+  shown at their end; what Pomade already told you about is not repeated.
+- **Allowing notifications later shows only what comes next.** Turned on in System Settings, an earlier
+  notice is shown once something new needs you, or at Pomade's next launch.
+- **An update may make macOS ask again** whether Runner may send notifications, when it changes the part
+  that shows them.
+- **A click may find nothing to open.** While Runner restarts, a click is kept for 40 seconds. When
+  Pomade cannot be opened, nothing shows; Runner's log says why.
+- **Removing Runner inside Pomade** leaves its small notification app, unused, in Runner's state folder;
+  `./uninstall` removes it.
 - **Weekdays are Mon–Fri.** National holidays are not skipped.
 - **No cron syntax.** A schedule is one of the five shapes; a job that runs once per trigger has at most
   one trigger — a schedule, a hook or a chain; with none it is a manual job.
