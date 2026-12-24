@@ -23,7 +23,14 @@
 // screen as drawn; Esc ends it so too. `[question]` puts up Claude's question form midway (its
 // AskUserQuestion tool: "☐ Format", options, footer "Enter to select · ↑/↓ to navigate · Esc to
 // cancel") under the idle title: Enter picks the highlighted option, `1`/`2` theirs, ↓/↑ move the
-// highlight, Esc declines; the turn goes on and its answer names the pick. `[unknown-dialog]` puts
+// highlight, Esc declines; the turn goes on and its answer names the pick. `[questions]` puts up the
+// form of two questions as Claude Code 2.1.355 draws it: the tab row "Ask  Format   Length   Submit",
+// the footer in lower case, hints first; Enter picks the highlighted option and draws the next
+// question over the last one in two writes 20 ms apart — the tab row and the question, then the
+// options — and after both the review, "❯ 1. Submit answers"; submitted, the turn goes on and its
+// answer names both picks. `[suggestion]`: the turn ends with a message Claude suggests in its input
+// box, gray, the cursor on its first letter — typing replaces it. `[draft]`: so too, with a message
+// the person typed there and did not send; Ctrl+U clears it, and the suggestion shows. `[unknown-dialog]` puts
 // up a dialog no scanner names midway (Claude's plan approval: "Ready to code?", "❯ 1. Yes…",
 // "ctrl-g to edit in Vim") under the idle title: Enter or `1` goes on, `2` or Esc stops the turn
 // there. `[works-again]`: the first exit command does not end it — it works 18 s more and ends that
@@ -117,6 +124,15 @@ const questionForm = (highlighted) => [
   "",
   "Enter to select · ↑/↓ to navigate · Esc to cancel",
 ];
+/** The form of two questions as Claude Code 2.1.355 draws it, the review of the answers last: each
+ *  step's tab row, what it asks and its options. */
+const STEPS = [
+  { tabs: "Ask  Format   Length   Submit", asks: "Which format should the notes use?", options: ["Markdown", "Plain text"] },
+  { tabs: "Ask  Format ✔   Length   Submit", asks: "How long should they be?", options: ["Short", "Long"] },
+  { tabs: "Ask  Format ✔   Length ✔   Submit", asks: "Ready to submit?", options: ["Submit answers", "Cancel"] },
+];
+const stepOptions = ({ options }) => options.map((option, i) => `\x1b[K  ${i === 0 ? "❯" : " "} ${i + 1}. ${option}`);
+const STEP_FOOTER = "  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel";
 /** A dialog no scanner names: Claude's plan approval. */
 const UNNAMED_DIALOG = [RULE, " Ready to code?", "", " Here is Claude's plan: tidy the notes.", "", " ❯ 1. Yes, auto-accept edits", "   2. No, keep planning", "", " ctrl-g to edit in Vim"];
 
@@ -125,6 +141,12 @@ let input = "";
 let background = null;
 /** While the background-work dialog is up: what a key does to it. */
 let exitQuestion = null;
+/** The message Claude suggests in its empty input box, and the grays it draws it and its rules in. */
+const SUGGESTION = prompt.includes("[suggestion]") || prompt.includes("[draft]") ? "publish the two drafts" : "";
+const GRAY = "\x1b[38;5;240m";
+const RULE_GRAY = "\x1b[38;5;245m";
+/** What the person typed into the input box and did not send, on screen when the turn ends. */
+let draft = prompt.includes("[draft]") ? "also tidy the archive" : "";
 /** Whether the composer is on screen, the cursor in it. */
 let composed = false;
 /** The empty prompt, the footer under it — counting a background shell while one goes — the last
@@ -133,7 +155,10 @@ const composer = () => {
   composed = true;
   if (provider === "claude") {
     const footer = background?.counted === true ? SHELL_FOOTER : "  ⏵⏵ bypass permissions on (shift+tab to cycle)";
-    process.stdout.write(`${RULE}\r\n❯ \r\n${RULE}\r\n${footer}\x1b[2A\r\x1b[2C`);
+    input = draft;
+    draft = "";
+    const rule = `${RULE_GRAY}${RULE}\x1b[39m`;
+    process.stdout.write(`${rule}\r\n❯ ${input === "" ? `${GRAY}${SUGGESTION}\x1b[39m` : input}\r\n${rule}\r\n${footer}\x1b[2A\r\x1b[${2 + input.length}C`);
   } else {
     process.stdout.write(`› \x1b[2mAsk Codex to do anything\x1b[22m\r\n\r\n  fake-model · ~/notes\x1b[2A\r\x1b[2C`);
   }
@@ -244,9 +269,14 @@ const listen = () => {
           goodbye();
         }
         composer();
+      } else if (ch === "\x15") {
+        input = "";
+        leaveComposer();
+        composer();
       } else {
+        // The first letter typed takes the suggestion's place.
+        process.stdout.write(input === "" ? `\x1b[K${ch}` : ch);
         input += ch;
-        process.stdout.write(ch);
       }
     }
   });
@@ -370,6 +400,29 @@ function begin() {
       setTimeout(() => finish(`**Done.** Picked ${QUESTION_OPTIONS[pick]}: ${prompt.split("\n")[0]}`), 1200);
     };
   };
+  /** The form of two questions and their review, under the idle title: Enter picks each step's first
+   *  option; submitted, the turn goes on. */
+  const askTwo = () => {
+    clearInterval(spin);
+    let step = 0;
+    process.stdout.write(`● Asking about the notes\r\n${RULE}\r\n  ${STEPS[0].tabs}\r\n\r\n  ${STEPS[0].asks}\r\n${stepOptions(STEPS[0]).join("\r\n")}\r\n\r\n${STEP_FOOTER}`);
+    title(IDLE);
+    // The cursor rests on the footer: the tab row is 6 rows up, what is asked 4, the options 3.
+    form = (key) => {
+      if (key !== "\r") return;
+      step++;
+      const next = STEPS[step];
+      if (next === undefined) {
+        form = null;
+        process.stdout.write(`\x1b[7A\r\x1b[J● Answered: ${STEPS[0].options[0]}, ${STEPS[1].options[0]}\r\n`);
+        work();
+        setTimeout(() => finish(`**Done.** Picked ${STEPS[0].options[0]}, ${STEPS[1].options[0]}: ${prompt.split("\n")[0]}`), 1200);
+        return;
+      }
+      process.stdout.write(`\x1b[6A\r\x1b[K  ${next.tabs}\r\n\r\n\x1b[K  ${next.asks}\x1b[4B\r`);
+      setTimeout(() => process.stdout.write(`\x1b[3A\r${stepOptions(next).join("\r\n")}\x1b[2B\r`), 20);
+    };
+  };
   /** A dialog no scanner names, under the idle title: Enter or 1 goes on, 2 or Esc stops there. */
   const planApproval = () => {
     clearInterval(spin);
@@ -408,6 +461,10 @@ function begin() {
     }
     if (prompt.includes("[question]")) {
       setTimeout(ask, 400);
+      return;
+    }
+    if (prompt.includes("[questions]")) {
+      setTimeout(askTwo, 400);
       return;
     }
     if (prompt.includes("[unknown-dialog]")) {

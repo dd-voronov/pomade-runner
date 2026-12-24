@@ -674,7 +674,7 @@ describe("agent runs", () => {
     load();
     const run = await runNow();
     const session = run.session ?? "";
-    for (const highlighted of [null, "Type something.", "Chat about this"]) {
+    for (const highlighted of [null, "Type something.", "Type something else", "Chat about this"]) {
       turns.waits(session, "question", highlighted);
       await runs.tick();
       expect(runs.active()[0]?.agent?.waiting?.prompt).toBe("question");
@@ -687,6 +687,7 @@ describe("agent runs", () => {
     expect(runs.active()[0]?.agent).toMatchObject({ waiting: { prompt: "unknown" }, answered: [], workedOn: false });
     expect(runs.needsYou()).toMatchObject([{ kind: "waiting", prompt: "unknown", detail: "waiting at a screen Runner does not know — look at its terminal" }]);
     expect(notices.map((notice) => notice.title)).toEqual([
+      "Morning summary asks you a question",
       "Morning summary asks you a question",
       "Morning summary asks you a question",
       "Morning summary asks you a question",

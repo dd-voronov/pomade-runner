@@ -26,7 +26,9 @@
 // declined with Escape, and an agent stopped at that question fails. Runner types the exit command
 // only at the agent's empty prompt: a question form or a dialog no rule names after the agent
 // worked waits for you, each in its own words; in Full autonomy Runner answers the question form
-// with the highlighted option and the card says so; an agent that works again after the exit
+// with the highlighted option — each question of a form of several, once — and the card says so; a
+// message Claude suggests in its input box at the turn's end is the empty prompt, a draft the person
+// left there waits for them; an agent that works again after the exit
 // command is followed to its real last turn. `RUNNER_SHOTS=<dir>` saves
 // screenshots of the form, the rows and the cards.
 
@@ -786,6 +788,44 @@ test.describe("agent runs in Pomade", () => {
       const dialog = tab().getByTestId("run-dialog");
       await expect(dialog.getByTestId("run-answered")).toHaveText("Runner answered: Markdown (Recommended)");
       await shoot(page, "T-045-answered-card");
+    });
+
+    test("T-070 · in Full autonomy Runner answers every question of a form of several, each once with its own highlighted option, and submits it", async () => {
+      await writeFile(join(folders.workspace, "Apps/pomade-runner/jobs/ask-two.md"), agentJob("Ask two", "claude", "Shape the notes. [questions]", "mode: full-autonomy\n"));
+      const record = await runToEnd("ask-two");
+      expect(record).toMatchObject({ state: "done", exitCode: 0, agent: { waitedMs: 0, answered: ["Markdown", "Short", "Submit answers"] } });
+      expect((await agents.session(record.agent?.sessionId ?? "")).lastMessage).toBe("**Done.** Picked Markdown, Short: Shape the notes. [questions]");
+      expect(exits("ask-two", record.run)).toBe(1);
+      expect(await runnerNotices()).not.toContain("Ask two asks you a question");
+      await openRunnerTab(runRoute("ask-two", record.run));
+      await expect(tab().getByTestId("run-answered").locator("p")).toHaveText(["Runner answered: Markdown", "Runner answered: Short", "Runner answered: Submit answers"]);
+      await shoot(page, "T-070-answered-card");
+    });
+
+    test("T-070 · a turn that ends with a message Claude suggests in its input box: one exit command, done, no wait for you", async () => {
+      await writeFile(join(folders.workspace, "Apps/pomade-runner/jobs/suggested.md"), agentJob("Suggested next", "claude", "Tidy the notes. [suggestion]"));
+      const record = await runToEnd("suggested");
+      expect(record).toMatchObject({ state: "done", reason: null, exitCode: 0, agent: { waiting: null, waitedMs: 0 } });
+      expect(exits("suggested", record.run)).toBe(1);
+      expect(await needsYou()).not.toContain(`waiting:suggested:${record.run}`);
+      expect(await runnerNotices()).not.toContain("Suggested next waits at a screen Runner does not know");
+    });
+
+    test("T-070 · a message the person typed in the input box and did not send: Runner types nothing into it and the run waits for you; cleared, the run is done", async () => {
+      await writeFile(join(folders.workspace, "Apps/pomade-runner/jobs/drafted.md"), agentJob("Drafted next", "claude", "Tidy the notes. [draft]", "time-limit: 30m\n"));
+      expect((await run(join(folders.home, "bin", "pomade-runner"), ["run", "drafted"], { env: cleanEnv({ HOME: user }), cwd: tmp })).stderr).toBe("");
+      await expect.poll(async () => (await going("drafted"))?.agent?.waiting?.prompt, { timeout: 15_000 }).toBe("unknown");
+      const waiting = await going("drafted");
+      // Well past the half second an idle agent gets the exit command after, the box holds the draft alone.
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      const still = await going("drafted");
+      expect(still).toMatchObject({ state: "running", agent: { exitSentAt: null, waiting: { prompt: "unknown" } } });
+      expect(still?.agent?.waiting?.lines).toContain("❯ also tidy the archive");
+      expect(exits("drafted", waiting?.run ?? "")).toBe(0);
+      await answerInTab("drafted", "Waiting at a screen Runner does not know.", "T-070-draft", ["Control+u"]);
+      const [record] = await history("drafted");
+      expect(record).toMatchObject({ run: waiting?.run, state: "done", exitCode: 0 });
+      expect(exits("drafted", record?.run ?? "")).toBe(1);
     });
 
     test("3 · an agent that works again after the exit command is not stopped after the exit wait: done after its real last turn", async () => {

@@ -6,11 +6,13 @@
 // background-work question is told — idle after it, the turn's end is waited for afresh. Idle is
 // the agent's empty prompt: a question form is a wait told with its highlighted option, a screen no
 // rule names is a wait once the agent has worked. An agent that works on after the exit command, or
-// waits at a prompt, did not take it: its turn is followed afresh.
+// waits at a prompt, did not take it: its turn is followed afresh. A message Claude suggests in its
+// empty input box is no draft: the turn is done; text typed there holds it open. The prompts are
+// named in the wording of Claude Code before 2.1.354 and since.
 
 import { readFileSync } from "node:fs";
 
-import { AgentStateScanner, type AgentState } from "pomade-kit/scanners";
+import { AgentStateScanner, NEXT_QUESTION_MS, type AgentState } from "pomade-kit/scanners";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { turnTracker, WORKS_AGAIN_MS, type TurnHandlers } from "./agent-turns";
@@ -67,6 +69,14 @@ const QUESTION: AgentState = { kind: "waiting", prompt: "background", lines: ["B
  *  counting a background shell, or not. */
 const row = (n: number, text: string): string => `\x1b[${n};1H\x1b[2K${text}`;
 const COMPOSER = row(9, "─".repeat(80)) + row(10, "❯ ") + row(11, "─".repeat(80));
+/** The composer with `text` in its input box, as Claude Code 2.1.355 draws it: the rules gray, the
+ *  terminal's cursor on the text's first letter. A message it suggests is gray too; typed text has the
+ *  terminal's own color. */
+const inputBox = (text: string): string => {
+  const rule = `\x1b[38;5;245m${"─".repeat(80)}\x1b[39m`;
+  return `${row(9, rule)}${row(10, `❯ ${text}`)}${row(11, rule)}\x1b[10;3H\x1b[?25h`;
+};
+const suggested = (text: string): string => inputBox(`\x1b[38;5;240m${text}\x1b[39m`);
 const SHELL = "  ⏵⏵ bypass permissions on · 1 shell · ← for agents · ↓ to manage";
 const PLAIN = "  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents";
 const turnEnd = (footer: string): string => `\x1b[2J${row(1, "⏺ Timer's running.")}${COMPOSER}${row(12, footer)}`;
@@ -335,6 +345,90 @@ describe("an agent's turn", () => {
     await pause(30);
     await scanner.settled();
     expect(seen.told).toEqual(["working", "wait:question", "wait:none", "done"]);
+    scanner.dispose();
+  });
+
+  it("is done at a message claude suggests in its empty input box; text the person typed there holds it open, until it is cleared", async () => {
+    const seen = recorder();
+    const scanner = new AgentStateScanner({ agent: "claude", cols: 80, rows: 12, idleAfterMs: 10 }, turnTracker(seen.handlers).onState);
+    const step = async (data: string): Promise<void> => {
+      scanner.push(data);
+      await pause(30);
+      await scanner.settled();
+    };
+    await step(title("◐ Working"));
+    await step(`\x1b[2J${row(12, PLAIN)}${inputBox("also tidy the archive")}${title("✳ Notes tidied")}`);
+    expect(seen.told).toEqual(["working", "wait:unknown"]);
+    await step(suggested("publish the two drafts"));
+    expect(seen.told).toEqual(["working", "wait:unknown", "wait:none", "done"]);
+    scanner.dispose();
+  });
+
+  it("is done at once when the turn ends with a suggested message, with no wait for the person", async () => {
+    const seen = recorder();
+    const scanner = new AgentStateScanner({ agent: "claude", cols: 80, rows: 12, idleAfterMs: 10 }, turnTracker(seen.handlers).onState);
+    scanner.push(title("◐ Working"));
+    await scanner.settled();
+    scanner.push(`\x1b[2J${row(12, PLAIN)}${suggested("publish the two drafts")}${title("✳ Notes tidied")}`);
+    await pause(30);
+    await scanner.settled();
+    expect(seen.told).toEqual(["working", "done"]);
+    scanner.dispose();
+  });
+
+  it("names claude's prompts in both wordings: footers capitalized, and in lower case after other hints", async () => {
+    const RULED = `\x1b[2J${row(1, "─".repeat(80))}`;
+    const permission = (footer: string): string => `${RULED}${row(2, " Bash command")}${row(4, " Do you want to proceed?")}${row(5, " ❯ 1. Yes")}${row(6, "   2. No")}${row(8, footer)}`;
+    const trust = (yes: string, footer: string): string => `${RULED}${row(2, " Do you trust it?")}${row(4, " ❯ No, exit")}${row(5, `   ${yes}`)}${row(7, footer)}`;
+    const question = (header: string, footer: string): string => `${RULED}${row(2, header)}${row(4, " Which format?")}${row(5, " ❯ 1. Markdown")}${row(6, "   2. Plain text")}${row(8, footer)}`;
+    const consent = (footer: string): string => `${RULED}${row(2, " WARNING: Claude Code running in Bypass Permissions mode")}${row(4, " ❯ No, exit")}${row(5, "   Yes, I accept")}${row(7, footer)}`;
+    const prompts: [string, string][] = [
+      ["permission", permission(" Esc to cancel · Tab to amend")],
+      ["permission", permission(" tab to amend · esc to cancel")],
+      ["trust", trust("Yes, I trust this folder", " Enter to confirm · Esc to cancel")],
+      ["trust", trust("Yes, I trust this folder", " enter to confirm · esc to cancel")],
+      ["trust", trust("Yes, I trust this repository", " enter to confirm · esc to cancel")],
+      ["question", question(" ☐ Format", " Enter to select · ↑/↓ to navigate · Esc to cancel")],
+      ["question", question(" Ask · Format", " ↑/↓ to navigate · enter to select · esc to cancel")],
+      ["consent", consent(" Enter to confirm · Esc to cancel")],
+      ["consent", consent(" enter to confirm · esc to cancel")],
+    ];
+    const named: (string | null)[][] = [];
+    for (const [, screen] of prompts) {
+      const seen = recorder();
+      const scanner = new AgentStateScanner({ agent: "claude", cols: 80, rows: 12, idleAfterMs: 10 }, turnTracker(seen.handlers).onState);
+      scanner.push(title("◐ Working"));
+      await scanner.settled();
+      scanner.push(screen + title("✳ Claude Code"));
+      await pause(30);
+      await scanner.settled();
+      named.push(seen.waits);
+      scanner.dispose();
+    }
+    expect(named).toEqual(prompts.map(([prompt]) => [prompt]));
+  });
+
+  it("tells each question of a form drawn over the last one in two reads once, with its own highlighted option", async () => {
+    const seen = recorder();
+    const scanner = new AgentStateScanner({ agent: "claude", cols: 80, rows: 12, idleAfterMs: 10 }, turnTracker(seen.handlers).onState);
+    const asks = (tabs: string, question: string): string => row(2, `  ${tabs}`) + row(4, `  ${question}`);
+    const options = (first: string, second: string): string => row(5, `  ❯ 1. ${first}`) + row(6, `    2. ${second}`);
+    const next = async (tabs: string, question: string, first: string, second: string): Promise<void> => {
+      scanner.push(asks(tabs, question));
+      await scanner.settled();
+      await pause(5);
+      scanner.push(options(first, second));
+      await scanner.settled();
+      await pause(NEXT_QUESTION_MS + 50);
+    };
+    scanner.push(title("◐ Working"));
+    await scanner.settled();
+    scanner.push(`\x1b[2J${row(1, "─".repeat(80))}${asks("Ask  Format   Length   Submit", "Which format?")}${options("Markdown", "Plain text")}${row(8, "  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel")}${title("✳ Claude Code")}`);
+    await scanner.settled();
+    await next("Ask  Format ✔   Length   Submit", "How long?", "Short", "Long");
+    await next("Ask  Format ✔   Length ✔   Submit", "Ready to submit?", "Submit answers", "Cancel");
+    expect(seen.waits).toEqual(["question", "question", "question"]);
+    expect(seen.highlighted).toEqual(["Markdown", "Short", "Submit answers"]);
     scanner.dispose();
   });
 

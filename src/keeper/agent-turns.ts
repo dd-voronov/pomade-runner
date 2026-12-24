@@ -13,7 +13,8 @@
 // background work going — a shell the agent left running — is not done: the run is told, and waits
 // for the work; the agent goes on by itself once it ends. When the turn completes — the agent was
 // working and is idle at its empty prompt (the scanner reports idle only there) with no background
-// work, no prompt pending — the run is told once; it then types the launch spec's exit command
+// work, no prompt pending; a message Claude suggests there, drawn as a hint, leaves it empty, text the
+// person typed does not — the run is told once; it then types the launch spec's exit command
 // through the same attachment. The agent answering that command with its background-work question
 // is told too: the run declines it, and once the agent is idle again the run waits for the turn's
 // end afresh. An agent that works on `WORKS_AGAIN_MS` after the exit command, or waits at a prompt
