@@ -152,6 +152,11 @@ are in ARCHITECTURE. This page is the code map and what a change must keep true.
     Runner presses Enter on the option the form highlights, once per question, and keeps the option
     on the run's agent and in the log; no wait, no item, no notice. With no option highlighted, one
     of the form's free-text rows (`FREE_TEXT_OPTIONS`), or in any other mode, the form is a wait;
+  - *telling a wait on the bus* (`tellWait`, `tellWaits` in `runs.ts`, `onWaiting`) — `run.waiting` goes
+    out as a wait begins, changes kind or ends, and for every agent run going when a listener comes
+    (`hearSubscribers`, `integrations/pomade.ts`). Not of a run whose session is still starting, has
+    ended or is being stopped by Runner (its end is told next), and after a scheduler restart only once
+    the runs that ended meanwhile are recorded;
   - *waiting for the agent's background work* (`AgentRun.background`, `waitsForBackground`,
     `BACKGROUND_WORDS`) — the turn ended with background work going: the run stays running, its time
     limit counting and its slot kept, and types no exit command until the agent is idle without that
@@ -238,7 +243,7 @@ are in ARCHITECTURE. This page is the code map and what a change must keep true.
 | `environment.ts`, `read-environment.ts` | what Settings shows about the Mac (notification permission, where the skill's copy is): the shared type and check (pure); reading it from the Mac |
 | `workspace-follow.ts` | waiting for a workspace, starting again on another |
 | `terminal-text.ts` | a run's output as lines of styled spans: the colours and bold kept in the app's palette, every other terminal code removed, a line rewritten with `\r` as it ended (`outputLines`); the plain lines (`plainLines`, `plainLine`), a line as SGR codes for the record (`styledText`), a line cut with "…" (`cutLine`) |
-| `run-events.ts` | the payloads of `run.started` and `run.finished`, agent fields included — the run's `terminal`, its keeper session |
+| `run-events.ts` | the payloads of `run.started`, `run.waiting` and `run.finished`, agent fields included — the run's `terminal`, its keeper session |
 | `model.ts` | the shared model of runs (`AgentRun`: `worked`, `workedOn`, `exitSentAt`, `exitLogBytes`, `waiting` with its `lines`, `background`, `answered`), history records and their `ServiceEvent`, Needs you, the switch, and their words (`runTriggerWords`, `hookCauseWords`, `waitsWords`, `runWords`, `serviceEventWords`, `pulledWords`, `missedRunsWords`, `heldRunsWords`, `heldRowWords`), `HeldRun` and `HistoryPage.held` |
 | `clock.ts` | the `Clock`, the tick length, the test overrides `POMADE_RUNNER_TICK_MS`, `POMADE_RUNNER_CLOCK`, `POMADE_RUNNER_CLOCK_RATE` |
 | `log.ts` | one timestamped line per event on stdout (`<userData>/app-logs/pomade-runner/backend.log`) |

@@ -152,7 +152,7 @@ hooks, chains, History, notices and Needs you.
   once, keeps the option on the run's agent (`answered`, in order; a record of an older build has
   none) and in the scheduler's log ("Runner answered: <option>"), and the run's card says "Runner
   answered: <option>" — going and ended. No wait, no notice. A form with no option highlighted, or
-  highlighting its own free-text rows ("Type something.", "Chat about this"), waits for you in Full
+  highlighting its own free-text rows ("Type something.", "Type something else", "Chat about this"), waits for you in Full
   autonomy too.
 - **A screen Runner does not know** — the idle title over a screen that is neither the agent's
   empty prompt nor a prompt the scanner names: Claude's plan approval, a dialog a new version adds

@@ -71,7 +71,8 @@ This page is what Runner offers, in full.
   by you `failed`; `at` its end) and `route` (`jobs/<encoded job id>`). Answered from the snapshot
   in memory, in milliseconds.
 - **Events** on the platform bus: **`run.started`** when a run's session starts, **`run.finished`**
-  when a run that started ends (a skipped run, or one that never started, publishes neither). Live
+  when a run that started ends (a skipped run, or one that never started, publishes neither), and
+  **`run.waiting`** as an agent run's wait for the person comes, changes and goes. Live
   only: published while the scheduler is connected to Pomade.
   - Payload (`RunStartedPayload`, `RunFinishedPayload`): `job` (id), `name`, `run`, `kind`,
     `folder` (workspace-relative), `project` (id or `null`), `trigger`; on run finished also
@@ -85,6 +86,15 @@ This page is what Runner offers, in full.
     the Agents app's Live now row and **Open run terminal** attach to with `tabs.openAttached`).
     A script, git or service run's events carry none of these. `run.finished` repeats every field
     of `run.started` for the same `job` and `run`.
+  - **`run.waiting`** (`RunWaitingPayload`), agent runs only: every field of `run.started`, with
+    `sessionId` as it is known by then, plus `waiting: { prompt, since } | null`. `prompt` is one of
+    `AGENT_WAIT_KINDS`; `since` (ISO 8601) is when the wait began, kept when it turns into another
+    kind; `null`: the agent is at work. Published again for every agent run going when the event gains
+    a subscriber, and on Runner's connection when it has one (`hearSubscribers`), so a payload may
+    repeat or name a run whose start the listener never heard. Nothing follows a run's
+    `run.finished`, and a run Runner stops tells no `waiting: null` before it. Finding a Codex run's
+    session publishes nothing by itself. Pomade tells of an event's first subscriber only: a second
+    app that starts listening beside another hears of a wait at its next change.
   - `pomade-agents` subscribes (its "agent live here?" and event B use them), and never calls
     Runner.
 - **The `pomade-runner` command.**

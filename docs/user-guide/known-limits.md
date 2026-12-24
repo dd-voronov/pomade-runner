@@ -22,8 +22,8 @@ kind: reference
   "Background work is running" question — Runner declines it and waits for the turn's end, and a
   run still stopped at the question after 15 seconds is failed.
 - **Runner answers a question form only in Full autonomy, and only with the option the agent
-  highlights.** A form with no option highlighted, or at its free-text rows ("Type something.", "Chat
-  about this"), waits for you; so does every question in any other mode. Runner never types into a
+  highlights.** A form with no option highlighted, or at its free-text rows ("Type something.",
+  "Type something else", "Chat about this"), waits for you; so does every question in any other mode. Runner never types into a
   screen it does not know, so an agent at a plan approval or a new dialog waits for you in every mode.
 - **A Mac login is read from the Mac's login session.** Runner tells a new login by the user's
   `loginwindow` process. When it cannot be read — or on the first start after Runner is installed —

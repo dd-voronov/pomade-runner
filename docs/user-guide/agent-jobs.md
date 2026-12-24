@@ -55,7 +55,8 @@ for scripts ([Jobs and the job form](jobs.md), [Missed runs and load](missed-run
    The run is **done** when the agent exits; an agent still there 15 seconds later is stopped and the
    run is **done** all the same. Runner types the command only at the agent's empty prompt, because
    its Enter would confirm whatever else the screen highlights: over a question, a dialog or a prompt
-   with text already in it the run does not type it, it waits for you (below).
+   with text already in it the run does not type it, it waits for you (below). A next message that Claude
+   suggests in gray in its empty prompt is not text: the run ends as usual.
 4. A run is **failed** when the agent exits before its turn is done ("the agent exited before its turn
    was done"), or crashes. Stop, the time limit and a lost session read as for a script.
 5. A run whose turn ended without an answer — an API error such as "Not logged in" ends a turn as any
@@ -111,8 +112,8 @@ agent that has not started working 20 seconds into its run.
   the same wait. In `Full autonomy` Runner answers it itself: it presses Enter on the option the agent
   highlights, one answer per question, and the run does not wait, with no Needs-you item and no
   notice. Its card says "Runner answered: <option>" for each answer, while the run goes and after it
-  ends. A form with no option highlighted, or highlighting a free-text row ("Type something.", "Chat
-  about this"), waits for you in Full autonomy too.
+  ends. A form with no option highlighted, or highlighting a free-text row ("Type something.",
+  "Type something else", "Chat about this"), waits for you in Full autonomy too.
 - **A screen Runner does not know** — an agent that has worked stops at a screen that is neither its
   empty prompt nor a prompt Runner reads: a plan to approve, a dialog a new version of the agent
   adds. The run waits for you in every mode; Runner never types into such a screen. (Before the agent
