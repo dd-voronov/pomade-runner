@@ -181,6 +181,10 @@ const WAIT_NOTICES: Record<AgentWait["prompt"], { title: string; body: string }>
   "not-started": { title: "has not started", body: "The agent stopped at a screen before it began working. Look at its terminal; the time limit is paused meanwhile." },
 };
 
+/** A run's terminal tab, in its job's project. */
+const attachedAction = (run: ActiveRun, session: string) =>
+  ({ kind: "openAttached", session: { app: APP_ID, session }, title: run.name, projectId: run.project ?? WORKSPACE_PROJECT_ID }) as const;
+
 /** The notice for an agent run that waits for the person. Its click opens the run's terminal tab
  *  at the prompt, in its job's project — the Runner tab stays as it is. */
 export function waitingNotice(run: ActiveRun, prompt: AgentWait["prompt"]): NoticeParams {
@@ -188,7 +192,7 @@ export function waitingNotice(run: ActiveRun, prompt: AgentWait["prompt"]): Noti
   const action: NoticeParams["action"] =
     run.session === null
       ? { kind: "openApp", route: runRoute(run.job, run.run) }
-      : { kind: "openAttached", session: { app: APP_ID, session: run.session }, title: run.name, projectId: run.project ?? WORKSPACE_PROJECT_ID };
+      : attachedAction(run, run.session);
   return { title: `${run.name} ${words.title}`, body: words.body, action };
 }
 
@@ -219,11 +223,20 @@ export function gaveUpNotice(service: ServiceStatus): NoticeParams {
   };
 }
 
+/** What a click on an item's macOS notification opens, as the item is now — `run`: its run, while it
+ *  goes. The same as its notice's click; `null`, an item that is gone, opens Runner. */
+export function itemAction(item: NeedsYouItem | null, run: ActiveRun | null): NonNullable<NoticeParams["action"]> {
+  if (item?.kind === "waiting" && run?.session != null) return attachedAction(run, run.session);
+  if (item?.kind === "waiting" || item?.kind === "missed" || item?.kind === "long-run") return { kind: "openApp", route: runRoute(item.job, item.run) };
+  return { kind: "openApp", route: "" };
+}
+
 export interface NeedsYouOptions {
   store: NeedsYouStore;
   log: Log;
-  /** Post a notice. */
-  post(notice: NoticeParams): void;
+  /** Post a notice; `item`: the id of the Needs-you item it is about, which posts it as a macOS
+   *  notification while Pomade is closed — a failed run's goes without. */
+  post(notice: NoticeParams, item?: string): void;
   /** The items changed. */
   onChange(): void;
 }
@@ -289,7 +302,7 @@ export function createNeedsYou(options: NeedsYouOptions): NeedsYou {
         if (gaveUp.get(service.job) === at) continue;
         gaveUp.set(service.job, at);
         log(`needs you: service ${service.job} gave up`);
-        options.post(gaveUpNotice(service));
+        options.post(gaveUpNotice(service), serviceId(service.job));
         dirty = true;
       }
       for (const job of [...gaveUp.keys()]) {

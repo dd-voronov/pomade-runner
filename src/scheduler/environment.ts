@@ -6,7 +6,8 @@
 export const AGENT_SKILL = "pomade-runner-jobs";
 
 /** Whether Needs-you items reach the person as macOS notifications while Pomade is closed.
- *  `unavailable`: Runner's scheduler posts none. */
+ *  `unavailable`: this scheduler has no
+ *  notification helper — it is not an installed Runner's — or the helper has not said yet. */
 export const NOTIFICATION_STATES = ["allowed", "denied", "not-asked", "unavailable"] as const;
 export type NotificationState = (typeof NOTIFICATION_STATES)[number];
 

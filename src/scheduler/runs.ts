@@ -304,7 +304,8 @@ export interface RunsOptions {
    *  no log. */
   keepLog(job: string, run: string): Promise<string | null>;
   /** Post a notice: a missed run that waits for the person, a long-run warning, a loop-guard pause. */
-  post(notice: NoticeParams): void;
+  /** `item`: the Needs-you item it is about (`needs-you.ts`). */
+  post(notice: NoticeParams, item?: string): void;
   /** A chain's action on a service, through the supervisor; `why` names the chain, for its log. */
   serviceAction(job: string, action: ServiceAction, why: string): Promise<ChainActionOutcome>;
   /** The Agents app through Pomade's broker while Runner is connected to Pomade; `null` while it
@@ -581,7 +582,7 @@ export function createRuns(options: RunsOptions): Runs {
     } else if (verdict === "pause") {
       log(`job ${job.id}: fired more than ${FIRING_LIMIT} times in ${durationWords(FIRING_WINDOW_MS)} by hooks or chains — looks like a loop; paused until Resume`);
       options.onChange();
-      options.post(loopNotice(job.name));
+      options.post(loopNotice(job.name), loopPausedId(job.id));
     } else if (job.kind === "service") {
       if (cause.kind === "chain" && job.after !== null) act(job, job.after.action, cause, at);
     } else {
@@ -990,7 +991,7 @@ export function createRuns(options: RunsOptions): Runs {
     log(`run ${next.job} ${next.run}: ${missedRunsWords(missed) ?? `missed ${dayTime(next.dueAt)}`}; waits for you`);
     save();
     options.onChange();
-    options.post(missedNotice(next));
+    options.post(missedNotice(next), missedId(next.job));
   }
 
   /** Apply a job's missed-run decision; `run` is a held queued run it is about, when there is one. */
@@ -1113,7 +1114,7 @@ export function createRuns(options: RunsOptions): Runs {
         save();
         log(`run ${run.job} ${run.run}: running ${durationWords(warnAfter)}; still expected?`);
         options.onChange();
-        options.post(longRunNotice(run, minutesOf(ran)));
+        options.post(longRunNotice(run, minutesOf(ran)), longRunId(run));
       }
     }
   }
@@ -1210,7 +1211,7 @@ export function createRuns(options: RunsOptions): Runs {
       if (wait?.prompt === prompt) return;
       agent.waiting = { prompt, since: wait?.since ?? at, lines: promptLines.get(run.session ?? "") ?? [] };
       log(`run ${job} ${id}: waiting for you — ${WAIT_WORDS[prompt]}`);
-      if (wait === null) options.post(waitingNotice(run, prompt));
+      if (wait === null) options.post(waitingNotice(run, prompt), waitingId(run));
     }
     showStatus(run);
     save();
@@ -1763,17 +1764,17 @@ export function createRuns(options: RunsOptions): Runs {
     needsYou() {
       const runs = active.flatMap((run): NeedsYouItem[] => {
         const base = { job: run.job, name: run.name, project: run.project, run: run.run };
-        if (run.state === "missed-waiting") return [{ id: `missed:${run.job}`, kind: "missed", ...base, at: run.dueAt, missed: run.missed, detail: missedRunsWords(run.missed) ?? `missed ${dayTime(run.dueAt)}` }];
+        if (run.state === "missed-waiting") return [{ id: missedId(run.job), kind: "missed", ...base, at: run.dueAt, missed: run.missed, detail: missedRunsWords(run.missed) ?? `missed ${dayTime(run.dueAt)}` }];
         const wait = run.state === "running" ? (run.agent?.waiting ?? null) : null;
-        const waiting: NeedsYouItem[] = wait === null ? [] : [{ id: `waiting:${run.job}:${run.run}`, kind: "waiting", ...base, prompt: wait.prompt, at: wait.since, detail: WAIT_WORDS[wait.prompt] }];
+        const waiting: NeedsYouItem[] = wait === null ? [] : [{ id: waitingId(run), kind: "waiting", ...base, prompt: wait.prompt, at: wait.since, detail: WAIT_WORDS[wait.prompt] }];
         if (run.state !== "running" || run.warnedAt === null || run.warningDismissed || run.startedAt === null) return waiting;
         const words = durationWords(minutesOf(run.warnedAt - run.startedAt));
-        return [...waiting, { id: `long-run:${run.job}:${run.run}`, kind: "long-run", ...base, at: run.warnedAt, startedAt: run.startedAt, detail: `running ${words} — still expected?` }];
+        return [...waiting, { id: longRunId(run), kind: "long-run", ...base, at: run.warnedAt, startedAt: run.startedAt, detail: `running ${words} — still expected?` }];
       });
       // A paused job's item shows while its file is there; the pause itself lasts until Resume.
       const present = new Set(options.jobs().jobs.map(entryId));
       const paused = [...guard.paused()].flatMap(([job, pause]): NeedsYouItem[] =>
-        present.has(job) ? [{ id: `loop-paused:${job}`, kind: "loop-paused", job, name: pause.name, project: pause.project, at: pause.at, detail: LOOP_WORDS }] : [],
+        present.has(job) ? [{ id: loopPausedId(job), kind: "loop-paused", job, name: pause.name, project: pause.project, at: pause.at, detail: LOOP_WORDS }] : [],
       );
       return [...runs, ...paused];
     },
@@ -1829,6 +1830,12 @@ export function createRuns(options: RunsOptions): Runs {
     },
   };
 }
+
+/** The ids of the runs' Needs-you items. */
+const missedId = (job: string): string => `missed:${job}`;
+const waitingId = (run: { job: string; run: string }): string => `waiting:${run.job}:${run.run}`;
+const longRunId = (run: { job: string; run: string }): string => `long-run:${run.job}:${run.run}`;
+const loopPausedId = (job: string): string => `loop-paused:${job}`;
 
 /** Six hex digits turned into six others: the id of the record that drops the rest of a Run all,
  *  made from the id of the run it follows. */

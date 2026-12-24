@@ -15,11 +15,13 @@ It is one piece of the Pomade family. The platform and its rules live in the sib
 | UI | the Runner side panel and the Runner tab inside Pomade | `src/ui/` |
 | Scheduler | the always-on background part: a login item that keeps running when Pomade quits. It runs the scheduled scripts and git jobs — catching up what the Mac slept through as each job's missed-run policy says, a few low-priority runs at a time, held by the switch, stopped at their time limit — and those on hooks and chains: after each Mac login, when Pomade starts or a project is opened, and when another job is done or fails, restarting a service after it too; it pauses a job that fires in a runaway loop. A git job runs Pomade's `pomade-git` and keeps its result per repo. It keeps their history and output, posts the notices, and tells Pomade's Git panel which jobs target a repo | `src/scheduler/` |
 | Keeper | holds every service's terminal session, so it outlives Pomade and the scheduler; Pomade's tabs attach to it. The scheduler starts and owns it, and supervises the services in it: starts them one by one — at Mac login, with Pomade, or on a project's first open, as each says — restarts a crashed one, gives up on a crash loop, leaves one you stopped stopped, and stops the ones bound to Pomade when it quits | `src/keeper/` |
+| Notification helper | the small Mac app "Runner" that shows what needs you as a macOS notification while Pomade is closed, and opens Pomade on a click. The scheduler keeps a copy in its state folder and starts it; it never runs from a build folder or outside a real install | `notifier/` (Swift) |
 | `pomade-runner` | the command line, on `PATH` through Pomade's command folder: `check` job files and the settings, list `projects`, `list` the jobs, `run` one now, show its `history`, show the `runs` going, `pause` and `resume`, `resume-job` one the loop guard paused, settle a job's `missed` runs, `enable` or `disable` one, show `services` and `stop` or `restart` one, show `sessions` | `src/jobs/cli/` |
 | Skill `pomade-runner-jobs` | teaches agents to write job files; the scheduler keeps a copy in the workspace's skills folder and gives it to no agent | `app/skills/pomade-runner-jobs/`, `src/jobs/skill/` |
 
 `npm run build` puts all of it into `dist/`, the folder Pomade installs: the UI, `manifest.json`,
-the skill, the scheduler, the keeper and the command each bundled into one file, and the four
+the skill, the notification helper (`dist/notifier/`, compiled and signed ad hoc), the scheduler, the
+keeper and the command each bundled into one file, and the four
 packages the keeper loads at run time in `dist/node_modules/`, so the folder runs wherever it is
 copied.
 
@@ -30,7 +32,8 @@ validates both.
 
 ## Develop
 
-Needs Node 22.18 or newer.
+Needs Node 22.18 or newer, and Apple's command line tools (`xcode-select --install`): the build compiles
+the notification helper with `swiftc`, for Apple silicon, and stops with a message when it is missing.
 
 ```sh
 npm install
@@ -65,7 +68,8 @@ agent at work simulated by a program named `claude` running in the repo) · Runn
 Pomade, attached tabs, notices and the badge included · a missed run that waits for you in a real
 Pomade · git jobs in a real Pomade, the Git panel's Scheduled line included · Pomade's hooks and
 agent hooks in a real Pomade · services that run with Pomade over a Pomade quit and restart · agent
-jobs against the fixture Agents app and the scripted fake agent · Pomade opened for an agent run ·
+jobs against the fixture Agents app and the scripted fake agent · Pomade opened for an agent run and by
+a click on a notification · macOS notifications while Pomade is closed, as processes ·
 the install and uninstall scripts.
 
 The git jobs and every part that runs a real Pomade need a Pomade checkout with its dependencies
@@ -77,6 +81,11 @@ POMADE_REPO=/path/to/Pomade npm run gate
 
 That Pomade runs in test mode — an invisible window, no login items — on a temp workspace, user
 data and home. A Pomade you are using is never touched.
+
+No test shows a macOS notification: a scheduler outside a real install refuses the notification helper
+(its log says "macOS notifications: off"), and so does the helper itself. `POMADE_RUNNER_NOTIFIER=<program>`
+gives a scheduler a stand-in, started with the control socket's path; the specs use
+`e2e/fixtures/fake-notifier.mjs`.
 
 `RUNNER_SHOTS=<folder> npm run test:e2e` also saves screenshots of every UI state.
 
@@ -128,7 +137,7 @@ After it:
 `./install --stable` installs into the stable Pomade.
 
 To remove Runner: `./uninstall` — it removes the app (`pomade apps remove pomade-runner`), then the
-skill copy this Mac placed. `./uninstall --stable` is for the stable Pomade.
+skill copy this Mac placed and the notification helper's copy. `./uninstall --stable` is for the stable Pomade.
 
 ## Dev link
 

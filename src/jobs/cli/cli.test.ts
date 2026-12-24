@@ -84,6 +84,9 @@ async function run(args: string[], status: StatusResult = { status: "not-running
             return world.resumed;
           case "missed":
             return world.missed;
+          case "notifier":
+          case "notificationClicked":
+            throw new Error(`the command never calls ${method}: the notification helper does`);
         }
       };
       const given = answer();

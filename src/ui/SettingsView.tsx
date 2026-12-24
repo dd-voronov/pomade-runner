@@ -89,6 +89,14 @@ const NOTIFICATIONS: Record<NotificationState, { tone: DotTone; words: string }>
   unavailable: { tone: "hollow", words: "Not available yet" },
 };
 
+/** What the notifications row says under its label: how to turn them on when they are blocked. */
+function notificationsNote(environment: LiveState<EnvironmentReport>): string {
+  const blocked = environment.status === "ready" && environment.value.notifications === "denied";
+  return blocked
+    ? "To turn them on: System Settings ▸ Notifications ▸ Runner ▸ Allow notifications. Until then “Needs you” items wait for the next launch of Pomade."
+    : "Only for “Needs you” items. Allowed in System Settings.";
+}
+
 /** The agent skill's copy as a status: in the skills folder, or not written there. */
 function skillLook({ problem }: EnvironmentReport["skill"]): { tone: DotTone; words: string } {
   return problem === null ? { tone: "ok", words: "In place" } : { tone: "danger", words: "Not written" };
@@ -329,7 +337,7 @@ export function SettingsView({ host }: { host: HostClient }): React.JSX.Element 
         <SettingRow host={host} name="history-days" value={value("history-days")} />
       </Card>
       <Card title="Notifications">
-        <Row label="macOS notifications while Pomade is closed" help="s.native" note="Only for “Needs you” items. Allowed in System Settings." testId="setting-notifications">
+        <Row label="macOS notifications while Pomade is closed" help="s.native" note={notificationsNote(environment)} testId="setting-notifications">
           {status(environment, ({ notifications }) => NOTIFICATIONS[notifications], "notifications-status")}
         </Row>
       </Card>

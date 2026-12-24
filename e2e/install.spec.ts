@@ -3,10 +3,10 @@
 // into the workspace's skills folder and gives it to no agent; a second run updates, and the
 // restarted scheduler rewrites the skill with the new version's text; a changed skills folder moves
 // it; the installed copy — a folder with no `node_modules` but what the build ships for the keeper —
-// runs on Pomade's runtime, keeper and sessions included; uninstall removes the app and the skill's
-// copy. It rebuilds `dist/`, so the project runs after every other one.
+// runs on Pomade's runtime, keeper and sessions included; uninstall removes the app, the skill's
+// copy and the notification helper's; the installed helper keeps its signature and is never started. It rebuilds `dist/`, so the project runs after every other one.
 
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -56,6 +56,7 @@ test("./install builds and installs Runner, whose scheduler puts the skill into 
     HOME: userHome,
     SHELL: "/bin/sh",
   });
+  const placedHelper = join(folders.userData, "app-state", manifest.id, "Runner.app");
   const pids: number[] = [];
   const scheduler = { current: null as ReturnType<typeof startSchedulerProcess> | null };
   const startInstalled = async (): Promise<ReturnType<typeof startSchedulerProcess>> => {
@@ -77,7 +78,11 @@ test("./install builds and installs Runner, whose scheduler puts the skill into 
     expect(first.stderr + first.stdout).toContain(`Installed into ${installed}`);
     expect(first.code).toBe(0);
     expect(JSON.parse(await readFile(join(installed, "manifest.json"), "utf8"))).toEqual(manifest);
-    expect((await readdir(installed)).sort()).toEqual(["assets", "backend", "cli", "icon.svg", "index.html", "manifest.json", "node_modules", "output.svg", "skills"]);
+    expect((await readdir(installed)).sort()).toEqual(["assets", "backend", "cli", "icon.svg", "index.html", "manifest.json", "node_modules", "notifier", "output.svg", "skills"]);
+    // The notification helper survives Pomade's copying: it can be started, its signature holds.
+    const helper = join(installed, "notifier");
+    expect((await stat(join(helper, "Contents/MacOS/Runner"))).mode & 0o111).toBe(0o111);
+    expect((await run("/usr/bin/codesign", ["--verify", "--strict", helper], { env, cwd: tmp })).code).toBe(0);
     const shippedFolder = join(installed, "skills/pomade-runner-jobs");
     const shipped = await readFile(join(shippedFolder, "SKILL.md"), "utf8");
     expect(shipped).toContain("name: pomade-runner-jobs");
@@ -90,6 +95,9 @@ test("./install builds and installs Runner, whose scheduler puts the skill into 
     await expect.poll(() => placing.output()).toContain(`skill: placed ${copy}\n`);
     expect(await readFile(join(copy, "SKILL.md"), "utf8")).toBe(shipped);
     expect(await filesUnder(copy)).toEqual(shippedFiles);
+    // Started here, outside a real install, it leaves the helper alone.
+    expect(placing.output()).toContain("macOS notifications: off — ");
+    expect(existsSync(placedHelper)).toBe(false);
     await stopInstalled(placing);
     // The keeper it started goes too: this one never loaded node-pty, and the update retires its
     // build folder, which no process holds open.
@@ -143,10 +151,14 @@ test("./install builds and installs Runner, whose scheduler puts the skill into 
     expect(sessions.stdout).toMatch(new RegExp(`^keeper: running — version \\w+, pid \\d+\nsvc:echo  job echo  running, pid ${started.info.pid ?? ""}, `));
     await stopInstalled(running);
 
+    // A real install's scheduler keeps the helper's copy here; an empty bundle stands for it.
+    await mkdir(join(placedHelper, "Contents"), { recursive: true });
     const removed = await run(join(REPO, "uninstall"), [], { env, cwd: tmp });
     expect(removed.code).toBe(0);
     expect(removed.stdout).toContain(`skill pomade-runner-jobs: removed ${join(folders.workspace, "Apps/pomade-runner/skills-test/pomade-runner-jobs")}\n`);
     expect(existsSync(join(folders.workspace, "Apps/pomade-runner/skills-test/pomade-runner-jobs"))).toBe(false);
+    expect(removed.stdout).toContain(`notification helper: removed ${placedHelper}\n`);
+    expect(existsSync(placedHelper)).toBe(false);
     expect(existsSync(installed)).toBe(false);
     expect(await filesUnder(join(folders.workspace, "Agents"))).toEqual(agentsBefore);
   } finally {

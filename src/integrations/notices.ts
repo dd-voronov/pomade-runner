@@ -4,7 +4,7 @@
 // you; Pomade keeps a badge only while it runs, so the scheduler sets it again on every connection
 // and when Pomade is ready.
 
-import { postNotice, queueNotice } from "pomade-kit/node";
+import { postNotice, queueNotice, withdrawNotice } from "pomade-kit/node";
 import type { NoticeParams } from "pomade-kit/protocol";
 import type { HostClient } from "pomade-kit/sdk";
 
@@ -18,8 +18,8 @@ export function noticePoster(userData: string, log: (message: string) => void): 
   return async (notice, host) => {
     if (host !== null) {
       try {
-        await postNotice(notice, { source: APP_ID, host });
-        return "pomade";
+        // A connection lost before the answer queues it: `delivered` says which.
+        return (await postNotice(notice, { source: APP_ID, host, userData })).delivered;
       } catch (err) {
         log(`notice "${notice.title}": Pomade did not take it (${err instanceof Error ? err.message : String(err)}); queueing it`);
       }
@@ -27,6 +27,13 @@ export function noticePoster(userData: string, log: (message: string) => void): 
     await queueNotice(notice, { source: APP_ID, userData });
     return "queue";
   };
+}
+
+/** Take the notice with `key` back from the queue of the Pomade whose user data is `userData`: that
+ *  Pomade is closed, and never shows it. */
+export async function withdrawQueued(userData: string, key: string): Promise<void> {
+  // No identity: a notice in the queue is taken back in the queue.
+  await withdrawNotice({ key }, { source: APP_ID, userData, env: {} });
 }
 
 /** Set the badge on Runner's strip icon: the Needs-you count, red; 0 clears it. */

@@ -9,11 +9,12 @@ import type { NoticeParams } from "pomade-kit/protocol";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { checkJobs } from "../jobs/check";
+import { runRoute } from "../integrations/runner-api";
 import { needsYouRecordPath, recordsFolderOf } from "../locations";
 import type { Notify } from "../jobs/model";
 import type { RunnerSession, ServicesReport, ServiceStatus } from "../keeper/model";
-import { chainEvent, type AgentRun, type RunRecord } from "./model";
-import { createNeedsYou, fileNeedsYouStore, gaveUpNotice, loopNotice, runNotice, type NeedsYou, type NeedsYouStore } from "./needs-you";
+import { chainEvent, type ActiveRun, type AgentRun, type NeedsYouItem, type RunRecord } from "./model";
+import { createNeedsYou, fileNeedsYouStore, gaveUpNotice, itemAction, loopNotice, runNotice, type NeedsYou, type NeedsYouStore } from "./needs-you";
 
 const T0 = Date.parse("2026-11-17T12:00:00.000Z");
 
@@ -129,6 +130,27 @@ describe("runNotice", () => {
   });
 });
 
+describe("itemAction", () => {
+  const base = { job: "ops/tidy", name: "Tidy", project: "p1", at: T0, detail: "" };
+  const run = { ...record("done"), job: "ops/tidy", name: "Tidy", project: "p1", run: "r1", state: "running", session: "run:ops.tidy:r1" } as unknown as ActiveRun;
+  const waiting: NeedsYouItem = { id: "waiting:ops/tidy:r1", kind: "waiting", ...base, run: "r1", prompt: "permission" };
+
+  it("a waiting run opens its terminal tab in its project; without a session, its card", () => {
+    expect(itemAction(waiting, run)).toEqual({ kind: "openAttached", session: { app: "pomade-runner", session: "run:ops.tidy:r1" }, title: "Tidy", projectId: "p1" });
+    expect(itemAction(waiting, { ...run, session: null })).toEqual({ kind: "openApp", route: runRoute("ops/tidy", "r1") });
+  });
+
+  it("a missed run and a long run open the run's card; a service, a paused job and a gone item open Runner", () => {
+    const card = { kind: "openApp", route: runRoute("ops/tidy", "r1") };
+    expect(itemAction({ id: "missed:ops/tidy", kind: "missed", ...base, run: "r1", missed: null }, null)).toEqual(card);
+    expect(itemAction({ id: "long-run:ops/tidy:r1", kind: "long-run", ...base, run: "r1", startedAt: T0 }, null)).toEqual(card);
+    const runner = { kind: "openApp", route: "" };
+    expect(itemAction({ id: "service-failed:web", kind: "service-failed", ...base, problem: null, session: true }, null)).toEqual(runner);
+    expect(itemAction({ id: "loop-paused:ops/tidy", kind: "loop-paused", ...base }, null)).toEqual(runner);
+    expect(itemAction(null, null)).toEqual(runner);
+  });
+});
+
 /** Records kept in memory. */
 function memoryStore(): NeedsYouStore & { saved: unknown } {
   const store = {
@@ -144,18 +166,21 @@ function memoryStore(): NeedsYouStore & { saved: unknown } {
 
 describe("needs you", () => {
   let posted: NoticeParams[];
+  /** The item each notice was posted about, if any. */
+  let about: (string | undefined)[];
   let changes: number;
   let store: ReturnType<typeof memoryStore>;
   let needsYou: NeedsYou;
 
   async function open(): Promise<NeedsYou> {
-    needsYou = createNeedsYou({ store, log: () => undefined, post: (notice) => posted.push(notice), onChange: () => changes++ });
+    needsYou = createNeedsYou({ store, log: () => undefined, post: (notice, item) => void (posted.push(notice), about.push(item)), onChange: () => changes++ });
     await needsYou.load();
     return needsYou;
   }
 
   beforeEach(async () => {
     posted = [];
+    about = [];
     changes = 0;
     store = memoryStore();
     await open();
@@ -217,6 +242,13 @@ describe("needs you", () => {
     expect(needsYou.items()).toEqual([]);
     needsYou.services(report(service("web", { lastCrashAt: T0 + 60_000 })));
     expect(posted).toHaveLength(2);
+  });
+
+  it("a giving-up is posted about its item, which makes it a macOS notification; a run that ended is about none", () => {
+    needsYou.services(report(service("web")));
+    needsYou.runFinished(record("failed"), "on-failure");
+    needsYou.runFinished(record("done"), "always");
+    expect(about).toEqual(["service-failed:web", undefined, undefined]);
   });
 
   it("a service that never got a session says why its start failed, and has no session to open", () => {

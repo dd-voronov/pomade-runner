@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { FakeAgents } from "../scheduler/runs-fixture";
 import { AgentsError } from "./agents";
-import { pomadeOpener, type PomadeForRuns } from "./pomade-open";
+import { launchedApp, pomadeOpener, type PomadeOpener } from "./pomade-open";
 
 describe("Pomade opened for agent runs", () => {
   let time: number;
@@ -21,7 +21,7 @@ describe("Pomade opened for agent runs", () => {
   let launch: () => Promise<LaunchResult>;
   /** What happens at each poll while the opener waits: the test's script of Pomade starting. */
   let onPoll: (() => void)[];
-  let opener: PomadeForRuns;
+  let opener: PomadeOpener;
 
   const answered = (launched: boolean, pid?: number): Promise<LaunchResult> => {
     const host = { close: () => void closed++ } as unknown as HostClient;
@@ -81,6 +81,33 @@ describe("Pomade opened for agent runs", () => {
     onPoll = [() => ((connected = true), (ready = true))];
     expect(await opener.open()).toEqual({ up: true, launched: false });
     expect(lines).toEqual(["Pomade: opening it for an agent run", "Pomade: it was running; waiting until it is ready"]);
+  });
+
+  it("a click needs Pomade ready, not the Agents app, and shares a launch under way", async () => {
+    agents.fail = new AgentsError("absent", "the Agents app (pomade-agents) is not running");
+    onPoll = [() => (connected = true), () => (ready = true)];
+    expect(await opener.show()).toEqual({ up: true, launched: true });
+    expect(lines[0]).toBe("Pomade: opening it for a click on a notification");
+    expect(time).toBe(2000);
+    // Pomade up: nothing is launched.
+    expect(await opener.show()).toEqual({ up: true, launched: false });
+    expect(launches).toBe(1);
+
+    agents.fail = null;
+    connected = false;
+    ready = false;
+    onPoll = [() => ((connected = true), (ready = true))];
+    const [run, click] = await Promise.all([opener.open(), opener.show()]);
+    expect([run.up, click.up, launches]).toEqual([true, true, 2]);
+    launch = () => Promise.reject(new Error("spawn EACCES"));
+    connected = false;
+    expect(await opener.show()).toEqual({ up: false, why: "Pomade could not be opened: spawn EACCES" });
+  });
+
+  it("the app a recorded launch starts: the bundle, or a dev Pomade's program", () => {
+    expect(launchedApp(["/usr/bin/open", "-a", "/Applications/Pomade.app"])).toBe("/Applications/Pomade.app");
+    expect(launchedApp(["/repo/Electron.app/Contents/MacOS/Electron", "/repo/out/main/index.js"])).toBe("/repo/Electron.app/Contents/MacOS/Electron");
+    expect(launchedApp([])).toBeNull();
   });
 
   it("does not launch Pomade when Runner is connected to it; waits for its ready", async () => {

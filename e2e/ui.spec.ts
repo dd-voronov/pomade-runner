@@ -4198,6 +4198,9 @@ test.describe("the switch and Settings (T-009)", () => {
     ] as const) {
       await page.evaluate((notification) => window.setEnvironment({ notifications: notification, skill: { folder: "Knowledge/_skills/apps/pomade-runner-jobs", problem: null } }), state);
       await expect(notifications).toHaveText(words);
+      // Blocked says how to turn them on, in the row's note.
+      await expect(view.getByTestId("setting-notifications")).toContainText(state === "denied" ? "To turn them on: System Settings ▸ Notifications ▸ Runner ▸ Allow notifications." : "Only for “Needs you” items. Allowed in System Settings.");
+      await shoot(page, `tab-settings-notifications-${state}`);
     }
     // Read-only: the notifications row has no control.
     await expect(view.getByTestId("setting-notifications").locator("button:not([data-help])")).toHaveCount(0);

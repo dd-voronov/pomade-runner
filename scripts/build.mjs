@@ -4,10 +4,16 @@
 // (`<userData>/apps/pomade-runner/`) has no `node_modules` of the repo, so an entry must run from
 // the folder alone, on Pomade's runtime. The keeper loads four packages with `require` at run time,
 // which a bundle cannot carry: the build ships them in `dist/node_modules/`, where the keeper's
-// `require` finds them.
+// `require` finds them. The notification helper (`notifier/`, Swift) is compiled and signed ad hoc into
+// `dist/notifier/`: an app bundle under a name without `.app`, so macOS takes no build for an app — the
+// scheduler's copy is the one that runs (`src/integrations/notifier-place.ts`). The same sources give the
+// same bytes on every build, so a release that did not change the helper does not change the app macOS
+// knows; its version is its own for the same reason.
 
-import { access, chmod, cp, mkdir, readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { access, chmod, cp, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -58,6 +64,40 @@ function bundleNode(entries, define = {}) {
   });
 }
 
+/** Compile, dress and sign the notification helper into `dist/notifier/`. */
+async function buildNotifier() {
+  try {
+    // Asked first: without the tools, macOS's `swiftc` is a stub that opens an install dialog.
+    execFileSync("/usr/bin/xcode-select", ["-p"], { stdio: "ignore" });
+    execFileSync("/usr/bin/xcrun", ["--find", "swiftc"], { stdio: "ignore" });
+  } catch {
+    throw new Error("the build needs swiftc, which compiles Runner's notification helper. Install Apple's command line tools (xcode-select --install), then build again.");
+  }
+  const from = join(root, "notifier");
+  const contents = join(dist, "notifier/Contents");
+  await mkdir(join(contents, "MacOS"), { recursive: true });
+  await mkdir(join(contents, "Resources"), { recursive: true });
+  await cp(join(from, "Info.plist"), join(contents, "Info.plist"));
+  const sources = ["main.swift", "control.swift", "place.swift"].map((name) => join(from, name));
+  execFileSync("/usr/bin/xcrun", ["swiftc", "-O", "-target", "arm64-apple-macosx14.0", "-o", join(contents, "MacOS/Runner"), ...sources], { stdio: "inherit" });
+  const work = await mkdtemp(join(tmpdir(), "runner-icon-"));
+  try {
+    const iconset = join(work, "Runner.iconset");
+    await mkdir(iconset);
+    for (const size of [16, 32, 128, 256, 512]) {
+      for (const scale of [1, 2]) {
+        const pixels = String(size * scale);
+        execFileSync("/usr/bin/sips", ["-s", "format", "png", "-z", pixels, pixels, join(from, "icon.svg"), "--out", join(iconset, `icon_${size}x${size}${scale === 2 ? "@2x" : ""}.png`)], { stdio: "ignore" });
+      }
+    }
+    execFileSync("/usr/bin/iconutil", ["-c", "icns", iconset, "-o", join(contents, "Resources/Runner.icns")]);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+  execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", join(dist, "notifier")], { stdio: "ignore" });
+  execFileSync("/usr/bin/codesign", ["--verify", "--strict", join(dist, "notifier")]);
+}
+
 await buildUi({ configFile: join(root, "vite.config.ts"), logLevel: "warn" });
 
 // The keeper first: its version is a digest of its bundle and the packages it ships with, and the
@@ -77,6 +117,8 @@ for (const [name, parts] of Object.entries(KEEPER_PACKAGES)) {
 // npm unpacks node-pty's helper without its executable bit; every spawn runs it.
 for (const arch of ["darwin-arm64", "darwin-x64"]) await chmod(join(dist, "node_modules/node-pty/prebuilds", arch, "spawn-helper"), 0o755);
 const version = keeperVersion(await readFile(join(dist, KEEPER_ENTRY.out)), shipped);
+
+await buildNotifier();
 
 await bundleNode(NODE_ENTRIES, { KEEPER_VERSION: JSON.stringify(version) });
 

@@ -3,13 +3,16 @@
 // there is none, starting again on another (`workspace-follow.ts`).
 
 import { readFileSync } from "node:fs";
+import { userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { launchPomade, resolveWorkspace } from "pomade-kit/node";
+import { launchPomade, readHostRecord, resolveWorkspace } from "pomade-kit/node";
 import { POMADE_ENV } from "pomade-kit/protocol";
 
-import { noticePoster } from "../integrations/notices";
+import { noticePoster, withdrawQueued } from "../integrations/notices";
+import { notifierFor } from "../integrations/notifier";
+import { launchedApp } from "../integrations/pomade-open";
 import { pomadeRuns } from "../integrations/pomade-start";
 import { linkPomade } from "../integrations/pomade";
 import { createAgentTurns, loginShell } from "../keeper/agent-turns";
@@ -32,6 +35,8 @@ declare const KEEPER_VERSION: string;
 const KEEPER_ENTRY = join(dirname(fileURLToPath(import.meta.url)), "keeper.mjs");
 /** The agent skill's folder in the build (`skills/` beside `backend/`). */
 const SKILL_SOURCE = join(dirname(fileURLToPath(import.meta.url)), "..", "skills", "pomade-runner-jobs");
+/** The notification helper in the build. */
+const NOTIFIER_SOURCE = join(dirname(fileURLToPath(import.meta.url)), "..", "notifier");
 
 const log = createLog(systemClock, (line) => process.stdout.write(line));
 
@@ -62,6 +67,7 @@ if (state === null || socketPath === null || userData === null) {
 } else {
   const clock = clockFrom(process.env);
   const tick = tickMs(process.env);
+  const notifier = notifierFor({ env: process.env, ppid: process.ppid, accountHome: userInfo().homedir, source: NOTIFIER_SOURCE, state, socketPath, log });
   const start = (workspace: string): Promise<StartResult> => {
     const records = recordsFolderOf(workspace);
     return startScheduler({
@@ -77,6 +83,7 @@ if (state === null || socketPath === null || userData === null) {
       supervision: fileStore(state, records, log),
       probe: probeReadiness,
       postNotice: noticePoster(userData, log),
+      native: { notifier, withdraw: (key) => withdrawQueued(userData, key), pomadeApp: () => launchedApp(readHostRecord(process.env)?.launch.argv ?? []) },
       pomadeGit: pomadeGitPath(process.env),
       skillSource: SKILL_SOURCE,
       turns: createAgentTurns({ socketPath: keeperSocket, log }),

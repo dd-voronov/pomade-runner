@@ -1,6 +1,7 @@
 #!/bin/sh
-# Removes Runner from Pomade: the installed app, then the agent skill's copy Runner put into the
-# workspace's skills folder from this Mac (only when the folder is Runner's copy).
+# Removes Runner from Pomade: the installed app, then what Runner put elsewhere on this Mac — the
+# agent skill's copy in the workspace's skills folder (only when the folder is Runner's copy) and the
+# notification helper's copy in Runner's state folder.
 #
 #   ./uninstall            from the dev Pomade
 #   ./uninstall --stable   from the stable Pomade — only on the Owner's explicit word
@@ -18,3 +19,4 @@ fi
 
 "$pomade" apps remove "$@" pomade-runner
 node src/jobs/skill/place.ts remove "$@"
+node src/integrations/notifier-place.ts remove "$@"

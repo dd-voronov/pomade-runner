@@ -9,7 +9,7 @@ import { cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { expect } from "@playwright/test";
-import { NOTICE_QUEUE_DIR, parseQueuedNotice, type QueuedNotice } from "pomade-kit/protocol";
+import { NOTICE_QUEUE_DIR, parseQueueFile, type QueuedNotice } from "pomade-kit/protocol";
 
 import manifest from "../../app/manifest.json" with { type: "json" };
 import type { RunnerSession, ServicesReport, ServiceStatus, SessionsReport } from "../../src/keeper/model";
@@ -45,7 +45,8 @@ export interface RunnerWorld {
   services(): Promise<ServicesReport>;
   /** The latest finished runs, newest first, as the scheduler reports them. */
   history(job?: string): Promise<RunRecord[]>;
-  /** The notices waiting in Pomade's closed-Pomade queue, oldest first. */
+  /** The notices Pomade would show from its closed-Pomade queue at its next launch, oldest first: one
+   *  taken back is not among them. */
   queuedNotices(): Promise<QueuedNotice[]>;
   /** A service's status, as the scheduler reports it. */
   service(job: string): Promise<ServiceStatus | undefined>;
@@ -129,13 +130,14 @@ export async function createRunnerWorld(): Promise<RunnerWorld> {
     async queuedNotices() {
       const folder = join(userData, NOTICE_QUEUE_DIR);
       const names = (await readdir(folder).catch(() => [])).filter((name) => name.endsWith(".json")).sort();
-      return Promise.all(
-        names.map(async (name) => {
-          const parsed = parseQueuedNotice(JSON.parse(await readFile(join(folder, name), "utf8")));
-          if (!parsed.ok) throw new Error(`${name}: ${parsed.message}`);
-          return parsed.notice;
-        }),
-      );
+      const waiting: QueuedNotice[] = [];
+      for (const name of names) {
+        const parsed = parseQueueFile(JSON.parse(await readFile(join(folder, name), "utf8")));
+        if (!parsed.ok) throw new Error(`${name}: ${parsed.message}`);
+        if ("withdrawal" in parsed) waiting.splice(0, waiting.length, ...waiting.filter((notice) => notice.key !== parsed.withdrawal.withdraw));
+        else waiting.push(parsed.notice);
+      }
+      return waiting;
     },
     services: () => ask(callScheduler(socketPath, "services", null), "services"),
     async service(job) {

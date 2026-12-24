@@ -109,6 +109,12 @@ export function skillRecordPath(state: StateFolder): string {
   return join(state, "skill.json");
 }
 
+/** The macOS notifications: the permission last heard, what is shown and what is due
+ *  (`src/scheduler/native-notices.ts`). */
+export function notificationsRecordPath(state: StateFolder): string {
+  return join(state, "notifications.json");
+}
+
 /** The output being written — live runs', services' — and git results, one sub-folder per job:
  *  `output/<encoded job id>/`. */
 export function liveOutputFolder(state: StateFolder): string {

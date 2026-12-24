@@ -61,6 +61,19 @@ describe("control protocol", () => {
     expect(RESULT_GUARDS.missed({ job: "w", at: 1 })).toBe(false);
   });
 
+  it("checks the notification helper's reports, orders and clicks", () => {
+    const report = { permission: "allowed", shown: ["missed:a"], posted: [{ item: "missed:a", key: "k" }], failed: [{ item: "missed:b", key: "k2", error: "no" }] };
+    expect(PARAMS_PARSERS.notifier(report)).toEqual(report);
+    for (const bad of [null, {}, { ...report, permission: "maybe" }, { ...report, shown: [1] }, { ...report, posted: [{ item: "a" }] }, { ...report, failed: [{ item: "a", key: "k" }] }]) expect(PARAMS_PARSERS.notifier(bad)).toBeUndefined();
+    expect(PARAMS_PARSERS.notificationClicked({ item: "missed:a" })).toEqual({ item: "missed:a" });
+    for (const bad of [null, {}, { item: "" }, { item: 1 }]) expect(PARAMS_PARSERS.notificationClicked(bad)).toBeUndefined();
+    const orders = { ask: false, post: [{ item: "a", key: "k", title: "A", body: "" }], remove: ["b"] };
+    expect(RESULT_GUARDS.notifier(orders)).toBe(true);
+    for (const bad of [{}, { ...orders, ask: null }, { ...orders, post: [{ item: "a" }] }, { ...orders, remove: [1] }]) expect(RESULT_GUARDS.notifier(bad)).toBe(false);
+    expect(RESULT_GUARDS.notificationClicked({ app: null })).toBe(true);
+    expect(RESULT_GUARDS.notificationClicked({})).toBe(false);
+  });
+
   it("checks the switch's and the runs report's answers", () => {
     expect(RESULT_GUARDS.switch({ position: "pause-all", since: 5 })).toBe(true);
     expect(RESULT_GUARDS.switch({ position: "running", since: null })).toBe(true);

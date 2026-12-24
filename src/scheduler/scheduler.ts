@@ -22,6 +22,7 @@ import type { PostNotice } from "../integrations/notices";
 import { setBadge } from "../integrations/notices";
 import { agentsOf } from "../integrations/agents";
 import { announce, hearSubscribers, offerRunner, type LinkPomade, type PomadeLinkHandlers } from "../integrations/pomade";
+import type { Notifier } from "../integrations/notifier";
 import { pomadeOpener } from "../integrations/pomade-open";
 import { pomadeStarts } from "../integrations/pomade-start";
 import type { SessionClosed, StatusChanged } from "../integrations/agent-events";
@@ -59,7 +60,8 @@ import { createHistory, keepOutputLog, readOutput } from "./history";
 import type { Log } from "./log";
 import type { DeleteResult, EnableResult, HistoryPage, JobListing, RunActionResult, RunsReport } from "./model";
 import { runFinishedPayload, runStartedPayload, runWaitingPayload } from "./run-events";
-import { createNeedsYou, fileNeedsYouStore } from "./needs-you";
+import { nativeNotices } from "./native-notices";
+import { createNeedsYou, fileNeedsYouStore, itemAction } from "./needs-you";
 import { POMADE_STARTED, projectFiring, sessionFiring } from "./hooks";
 import { applyMove, planMove, projectMoves, type ProjectMove } from "./project-moves";
 import { projectsMemory } from "./projects";
@@ -97,6 +99,16 @@ export interface SchedulerOptions {
   probe(ready: NetworkReadiness): Promise<boolean>;
   /** Post a notice, over the connection to Pomade when there is one. */
   postNotice: PostNotice;
+  /** macOS notifications for Needs-you items while Pomade is closed; left out, there are none. */
+  native?: {
+    /** The notification helper (`notifierFor`); `null` for a scheduler that has none. */
+    notifier: Notifier | null;
+    /** Take a notice back from Pomade's queue by its key. */
+    withdraw(key: string): Promise<void>;
+    /** This Pomade's app — its bundle, or its program — as it recorded its launch; `null` when it
+     *  recorded none. */
+    pomadeApp(): string | null;
+  };
   /** The `pomade-git` command git jobs run. */
   pomadeGit: string;
   /** The agent skill's folder in the installed build (`skills/pomade-runner-jobs/`): its copy is
@@ -216,9 +228,24 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
     return { held, ...page };
   };
 
-  const post = (notice: Parameters<PostNotice>[0]): void => {
-    options.postNotice(notice, host).then(
-      (where) => log(`notice "${notice.title}": ${where === "pomade" ? "posted" : "queued for Pomade's next launch"}`),
+  const native = nativeNotices({
+    state,
+    log,
+    notifier: options.native?.notifier ?? null,
+    open: () => new Set(report().needsYou.map((item) => item.id)),
+    closed: async () => host === null && pomadeState === "closed" && !(await options.pomadeRuns()),
+    withdraw: (key) => options.native?.withdraw(key) ?? Promise.resolve(),
+    onPermission: () => publish(SETTINGS_CHANGED_EVENT),
+  });
+  /** Post a notice, to Pomade or into its queue; one about a Needs-you item that went into the queue is
+   *  due as a macOS notification while Pomade stays closed. */
+  const post = (notice: Parameters<PostNotice>[0], item?: string): void => {
+    const posted = item === undefined ? notice : native.keyed(notice, item);
+    options.postNotice(posted, host).then(
+      (where) => {
+        log(`notice "${notice.title}": ${where === "pomade" ? "posted" : "queued for Pomade's next launch"}`);
+        if (where === "queue" && item !== undefined) native.queued(posted, item);
+      },
       (err: unknown) => log(`notice "${notice.title}": cannot post — ${err instanceof Error ? err.message : String(err)}`),
     );
   };
@@ -254,6 +281,17 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
   };
 
   const needsYou = createNeedsYou({ store: fileNeedsYouStore(records, log), log, post, onChange: publishRuns });
+  const opener = pomadeOpener({
+    launch: options.launchPomade,
+    connected: () => host !== null,
+    agents: () => (host === null || !ready ? null : agentsOf(host)),
+    reconnect: () => {
+      if (stopped) return;
+      link.stop();
+      link = options.linkPomade(linkHandlers);
+    },
+    log,
+  });
   const runs = createRuns({
     sessions,
     jobs: jobs.snapshot,
@@ -270,17 +308,7 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
     serviceAction: supervisor.chainAction,
     pomadeGit: options.pomadeGit,
     agents: () => (host === null ? null : agentsOf(host)),
-    pomade: pomadeOpener({
-      launch: options.launchPomade,
-      connected: () => host !== null,
-      agents: () => (host === null || !ready ? null : agentsOf(host)),
-      reconnect: () => {
-        if (stopped) return;
-        link.stop();
-        link = options.linkPomade(linkHandlers);
-      },
-      log,
-    }),
+    pomade: opener,
     openRunTab: (run) => {
       if (host === null || run.session === null) return;
       const where = run.project ?? WORKSPACE_PROJECT_ID;
@@ -309,7 +337,28 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
     },
     onChange: publishRuns,
   });
-  await Promise.all([supervisor.load(), runs.load(), needsYou.load(), projects.load(), renamed.load()]);
+  await Promise.all([supervisor.load(), runs.load(), needsYou.load(), projects.load(), renamed.load(), native.load()]);
+
+  /** A click on an item's macOS notification: Pomade opens, and once it is ready the item as it is
+   *  then — a waiting run's terminal tab, the card otherwise, Runner when the item is gone. */
+  const openItem = async (id: string): Promise<void> => {
+    const opening = await opener.show();
+    const client = host;
+    if (!opening.up || client === null) {
+      log(`notification ${id}: clicked, but ${opening.up ? "Pomade went away" : opening.why}`);
+      return;
+    }
+    const item = report().needsYou.find((candidate) => candidate.id === id) ?? null;
+    const run = item?.kind === "waiting" ? (runs.active().find((candidate) => candidate.job === item.job && candidate.run === item.run) ?? null) : null;
+    const action = itemAction(item, run);
+    try {
+      if (action.kind === "openAttached") await client.tabs.openAttached(action);
+      else if (action.kind === "openApp") await client.tabs.openApp({ route: action.route ?? "", projectId: WORKSPACE_PROJECT_ID });
+      log(`notification ${id}: clicked; ${item === null ? "its item is gone — Runner opened" : action.kind === "openAttached" ? "its run's tab opened" : "its card opened"}`);
+    } catch (err) {
+      log(`notification ${id}: clicked, but Pomade cannot open it — ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
 
   const answer = (verb: string, job: string, result: ServiceActionResult): ServiceStatus => {
     if (!result.ok) throw new ControlRefused(`cannot ${verb} "${job}": ${result.reason}`);
@@ -417,6 +466,12 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
       const result = await runs.missed(job, choice);
       if (!result.ok) throw new ControlRefused(`cannot settle the missed runs of "${job}": ${result.reason}`);
       return { job: jobIdOf(jobs.snapshot(), job) ?? job, at: result.at, runs: result.runs };
+    },
+    notifier: native.report,
+    notificationClicked: ({ item }) => {
+      native.clicked(item);
+      void openItem(item);
+      return { app: options.native?.pomadeApp() ?? null };
     },
   });
   async function enabledAnswer(job: string, enabled: boolean): Promise<JobEnabled> {
@@ -636,7 +691,7 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
         setSwitch: runs.setSwitch,
         resume: runs.resume,
         settings: settings.report,
-        environment: () => readEnvironment(options.workspace, skill),
+        environment: () => readEnvironment(options.workspace, skill, native.permission),
         setSetting: settings.write,
         deleteJob: removeJob,
         ready: (start, active) => {
@@ -707,7 +762,10 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
     needsYou.services(supervisor.report());
     needsYou.jobs(jobs.snapshot());
     publishRuns();
-    if (sessions.followed()) await prune();
+    if (!sessions.followed()) return;
+    // The items are known once the keeper was followed: before, one could look resolved.
+    native.follow(host !== null ? "up" : pomadeState === "closed" ? "closed" : "unsure");
+    await prune();
   };
   let following: Promise<void> | null = null;
   const tick = (): void => {
@@ -742,6 +800,7 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
         await runs.close();
         options.turns.close();
         await needsYou.close();
+        await native.close();
         await projects.flush();
         await starts.flush();
         await moving;

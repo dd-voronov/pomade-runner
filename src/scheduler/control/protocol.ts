@@ -1,5 +1,5 @@
-// The scheduler's control protocol: how the `pomade-runner` command talks to the scheduler
-// directly, with Pomade open or closed. One JSON object per line over the scheduler's own unix
+// The scheduler's control protocol: how the `pomade-runner` command and the notification helper
+// (`notifier/`) talk to the scheduler directly, with Pomade open or closed. One JSON object per line over the scheduler's own unix
 // socket (`schedulerSocketPath`); a request names the protocol version it speaks, and every
 // response carries the scheduler's, so a command and a scheduler of different builds — an update
 // replaces the command at once and the running scheduler a moment later — tell each other apart
@@ -68,6 +68,37 @@ export interface ControlMethods {
   resumeJob: JobResumed;
   /** The person's choice for a job's missed runs: Run now · Run at… · Skip · Run all. */
   missed: MissedSettled;
+  /** The notification helper reports and asks what to do (`src/scheduler/native-notices.ts`). */
+  notifier: NotifierOrders;
+  /** The person clicked an item's macOS notification: Pomade opens at the item. */
+  notificationClicked: ClickTaken;
+}
+
+/** What the notification helper reports. */
+export interface NotifierReport {
+  /** What macOS lets it do. */
+  permission: "allowed" | "denied" | "not-asked";
+  /** The items whose notifications are shown now. */
+  shown: string[];
+  /** What it was told to post, and macOS took. */
+  posted: { item: string; key: string }[];
+  /** What it was told to post, and macOS refused. */
+  failed: { item: string; key: string; error: string }[];
+}
+
+/** What the helper is to do now. */
+export interface NotifierOrders {
+  /** Ask the person for the permission, then report again. */
+  ask: boolean;
+  post: { item: string; key: string; title: string; body: string }[];
+  /** The items whose notifications go. */
+  remove: string[];
+}
+
+/** A click taken: the Pomade the scheduler opens or shows, for the helper to put in front — its
+ *  bundle, or its program — or `null` when none is known. */
+export interface ClickTaken {
+  app: string | null;
 }
 
 /** A job's missed runs, settled: when its run goes (`at`, epoch ms; `null` for Skip) and how many
@@ -116,6 +147,9 @@ export interface ControlParams {
   resumeJob: { job: string };
   /** `job`: a job's id or name; `choice`: what to do with its missed runs. */
   missed: { job: string; choice: MissedChoice };
+  notifier: NotifierReport;
+  /** `item`: a Needs-you item's id. */
+  notificationClicked: { item: string };
 }
 
 export type ControlMethod = keyof ControlMethods;
@@ -203,6 +237,23 @@ function isJobEnabled(value: unknown): value is JobEnabled {
   return isRecord(value) && typeof value.job === "string" && typeof value.name === "string" && typeof value.enabled === "boolean";
 }
 
+const isText = (value: unknown): value is string => typeof value === "string";
+
+function isNotifierOrders(value: unknown): value is NotifierOrders {
+  return (
+    isRecord(value) &&
+    typeof value.ask === "boolean" &&
+    Array.isArray(value.post) &&
+    value.post.every((one) => isRecord(one) && isText(one.item) && isText(one.key) && isText(one.title) && isText(one.body)) &&
+    Array.isArray(value.remove) &&
+    value.remove.every(isText)
+  );
+}
+
+function isClickTaken(value: unknown): value is ClickTaken {
+  return isRecord(value) && (value.app === null || isText(value.app));
+}
+
 export const RESULT_GUARDS: { [M in ControlMethod]: (value: unknown) => value is ControlMethods[M] } = {
   status: isSchedulerStatus,
   sessions: isSessionsReport,
@@ -218,6 +269,8 @@ export const RESULT_GUARDS: { [M in ControlMethod]: (value: unknown) => value is
   switch: isSwitchState,
   resumeJob: isJobResumed,
   missed: isMissedSettled,
+  notifier: isNotifierOrders,
+  notificationClicked: isClickTaken,
 };
 
 const noParams = (params: unknown): null | undefined => (params === null ? null : undefined);
@@ -237,6 +290,17 @@ const missedParams = (params: unknown): ControlParams["missed"] | undefined => {
   if (kind === "run-at" && typeof at === "string" && at !== "") return { job: given.job, choice: { kind, at } };
   if (kind === "run-others" && typeof run === "string" && run !== "") return { job: given.job, choice: { kind, run } };
   return undefined;
+};
+
+const PERMISSIONS: readonly string[] = ["allowed", "denied", "not-asked"] satisfies NotifierReport["permission"][];
+
+const notifierParams = (params: unknown): NotifierReport | undefined => {
+  if (!isRecord(params)) return undefined;
+  const { permission, shown, posted, failed } = params;
+  if (!isText(permission) || !PERMISSIONS.includes(permission) || !Array.isArray(shown) || !shown.every(isText)) return undefined;
+  if (!Array.isArray(posted) || !posted.every((one) => isRecord(one) && isText(one.item) && isText(one.key))) return undefined;
+  if (!Array.isArray(failed) || !failed.every((one) => isRecord(one) && isText(one.item) && isText(one.key) && isText(one.error))) return undefined;
+  return { permission: permission as NotifierReport["permission"], shown, posted: posted as NotifierReport["posted"], failed: failed as NotifierReport["failed"] };
 };
 
 /** Each method's params check: the params, or `undefined` when they are not the method's. */
@@ -260,6 +324,8 @@ export const PARAMS_PARSERS: { [M in ControlMethod]: (params: unknown) => Contro
   },
   resumeJob: jobParams,
   missed: missedParams,
+  notifier: notifierParams,
+  notificationClicked: (params) => (isRecord(params) && isText(params.item) && params.item !== "" ? { item: params.item } : undefined),
 };
 
 /** What each method's params look like, for the error that refuses others. */
@@ -278,6 +344,8 @@ export const PARAMS_SHAPES: { [M in ControlMethod]: string } = {
   switch: '{ position: "running" | "pause-low" | "pause-all" | null }',
   resumeJob: "{ job: <a job's id or name> }",
   missed: '{ job: <a job\'s id or name>, choice: { kind: "run-now" | "run-all" | "skip" } | { kind: "run-at", at: <a time> } | { kind: "run-others", run: <a run id> } }',
+  notifier: '{ permission: "allowed" | "denied" | "not-asked", shown: <item ids>, posted: { item, key }[], failed: { item, key, error }[] }',
+  notificationClicked: "{ item: <a Needs-you item's id> }",
 };
 
 export function isControlMethod(method: string): method is ControlMethod {

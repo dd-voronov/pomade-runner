@@ -53,7 +53,7 @@ import { isEnvironmentReport } from "./environment";
 import { isSettingsReport } from "./settings";
 import type { LoginSession } from "./login-session";
 import { FakeTurns } from "./runs-fixture";
-import { startScheduler, type Scheduler } from "./scheduler";
+import { startScheduler, type Scheduler, type SchedulerOptions } from "./scheduler";
 
 /** One raw line to the socket, and the first line that comes back. */
 function exchange(socketPath: string, line: string): Promise<unknown> {
@@ -613,7 +613,7 @@ describe("scheduler and runs", () => {
   const running: Scheduler[] = [];
   const socketPath = (): string => join(dir, "state", "scheduler.sock");
 
-  async function start(connected = true): Promise<Scheduler> {
+  async function start(connected = true, extra: Partial<SchedulerOptions> = {}): Promise<Scheduler> {
     const log = (line: string): void => void lines.push(line);
     const result = await startScheduler({
       socketPath: socketPath(),
@@ -630,6 +630,7 @@ describe("scheduler and runs", () => {
       ...supervision,
       postNotice: noticePoster(join(dir, "ud"), log),
       pomadeGit: "/nowhere/bin/pomade-git", skillSource: "/nowhere/pomade-runner-jobs", turns: new FakeTurns(), shell: "/bin/sh", launchPomade: noLaunch, pomadeRuns: pomadeUp, loginSession: aLoginSession,
+      ...extra,
     });
     if (result.status !== "started") throw new Error(`not started: ${result.status}`);
     running.push(result.scheduler);
@@ -804,6 +805,64 @@ describe("scheduler and runs", () => {
       notifications: "unavailable",
       skill: { folder: "Knowledge/_skills/apps/pomade-runner-jobs", problem: expect.stringContaining("cannot read the installed skill") as string },
     });
+  });
+
+  it("Needs you as a macOS notification while Pomade is closed: a dropped link posts none; a click opens Pomade at the item's card, and at Runner once the item is gone; Settings has the permission", async () => {
+    let ahead = 0;
+    let wakes = 0;
+    let up = true;
+    const withdrawn: string[] = [];
+    const helper = (report: object = {}): Promise<unknown> => callScheduler(socketPath(), "notifier", { permission: "allowed", shown: [], posted: [], failed: [], ...report });
+    await start(true, {
+      clock: { now: () => new Date(Date.now() + ahead) },
+      quitGraceMs: 0,
+      pomadeRuns: () => Promise.resolve(up),
+      native: {
+        notifier: { wake: () => Promise.resolve(void wakes++) },
+        withdraw: (key) => Promise.resolve(void withdrawn.push(key)),
+        pomadeApp: () => "/Applications/Pomade.app",
+      },
+      launchPomade: async () => {
+        up = true;
+        fake = createFakeHost({ manifest });
+        link?.connected(await frame(fake, "backend"));
+        fake.ready();
+        return { status: "connected", host: await frame(fake, "backend"), launched: true };
+      },
+    });
+    await vi.waitFor(() => expect(lines.some((line) => line.startsWith("Pomade ready") || line === "Pomade started" || line.includes("connected to Pomade"))).toBe(true));
+    await vi.waitFor(async () => expect(await ui.apps.call("pomade-runner", RUN_NOW_METHOD, { job: "backup" })).toMatchObject({ ok: true }));
+    const { run } = lastRun();
+    const item = `long-run:backup:${run ?? ""}`;
+
+    // The link drops while Pomade's socket still answers: the warning goes into the queue, no notification.
+    link?.disconnected();
+    ahead = 5 * 60 * 60_000;
+    await vi.waitFor(() => expect(lines.some((line) => line.startsWith('notice "Backup has been running') && line.endsWith("queued for Pomade's next launch"))).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(wakes).toBe(0);
+    expect(await helper()).toEqual({ status: "ok", value: { ask: false, post: [], remove: [] } });
+
+    // Pomade is closed: the same item is due.
+    up = false;
+    await vi.waitFor(() => expect(wakes).toBe(1));
+    const orders = (await helper()) as { value: { post: { item: string; key: string }[] } };
+    expect(orders.value.post).toEqual([expect.objectContaining({ item, title: expect.stringMatching(/^Backup has been running/) as string })]);
+    const key = orders.value.post[0]?.key ?? "";
+    await helper({ posted: [{ item, key }] });
+    expect(withdrawn).toEqual([key]);
+
+    // A click: answered at once with Pomade's app, Pomade opened, the item's card in it.
+    expect(await callScheduler(socketPath(), "notificationClicked", { item })).toEqual({ status: "ok", value: { app: "/Applications/Pomade.app" } });
+    await vi.waitFor(() => expect(fake.openedTabs).toEqual([{ kind: "app", projectId: "__workspace__", route: `run/backup/${run ?? ""}` }]));
+    ui = await frame(fake);
+    await vi.waitFor(async () => expect(await ui.apps.call("pomade-runner", ENVIRONMENT_GET_METHOD)).toMatchObject({ notifications: "allowed" }));
+
+    // Resolved meanwhile: Runner itself.
+    expect(await ui.apps.call("pomade-runner", DISMISS_METHOD, { id: item })).toEqual({ resolved: true });
+    await callScheduler(socketPath(), "notificationClicked", { item });
+    await vi.waitFor(() => expect(fake.openedTabs.at(-1)).toEqual({ kind: "app", projectId: "__workspace__", route: "" }));
+    expect(lines).toContain(`notification ${item}: clicked; its item is gone — Runner opened`);
   });
 
   it("a run's end fires its chains: a service restarts through the supervisor and History says so; a runaway chain is paused, noticed and badged, and Resume answers through Pomade and the control socket", async () => {
