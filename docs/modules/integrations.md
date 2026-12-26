@@ -59,6 +59,14 @@ This page is what Runner offers, in full, and how it reaches macOS's notificatio
   `unavailable`: this scheduler has no notification helper, or it has not answered yet) and `skill` (`folder`: the skill's
   copy, workspace-relative, `<skills-folder>/pomade-runner-jobs`; `problem`: why it could not be
   written there, or `null`).
+- **The quick action Run a job** (the manifest's `quickActions`; `src/scheduler/quick-actions.ts`), through the
+  broker, to Pomade itself only (from `pomade`, client `pomade`; anyone else gets `capability-denied`):
+  **`quickAction.jobs`** `{}` → `QuickActionChoice[]`, every job by name with its id as the value, disabled ones and
+  ones whose file has errors included; jobs that share a name carry their project. **`quickAction.runJob`**
+  `{ projectId, detail: <job id> }` → `QuickActionRunAnswer`: Run now, services included, answered once the run is
+  started or queued; the switch does not hold it, as it never holds Run now. The job is found by its id, or by one it
+  had before its project moved, never by its name. Already running or queued is an answer (`going` in
+  `RunActionResult`); any other refusal is an error in words.
 - **`jobs.forRepo`** through the broker, to any caller — Pomade's Git panel asks as `pomade`
   (PLATFORM rule 7): the jobs that target a repo (`repoJobs`, `src/scheduler/git-runs.ts`). The
   contract is `pomade-kit/protocol`'s (`REPO_JOBS_METHOD`, `RepoJobsParams`, `RepoJobsResult`,

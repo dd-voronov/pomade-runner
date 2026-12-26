@@ -238,6 +238,7 @@ are in ARCHITECTURE. This page is the code map and what a change must keep true.
 | `project-moves.ts` | following a project renamed or moved: job files' `folder:`, the jobs sub-folder, the jobs' state |
 | `projects.ts` | Pomade's projects as last heard, in `projects.json` |
 | `needs-you.ts` | Needs-you items and the notices runs make |
+| `quick-actions.ts` | the quick action Run a job: the jobs a button can be set to, and what a click did, in words |
 | `native-notices.ts` | macOS notifications while Pomade is closed: what is due, posted and removed, the permission last heard, in `notifications.json` |
 | `delete.ts` | `jobs.delete`: stop a running service, refuse while a run is going, remove the file |
 | `settings.ts`, `settings-file.ts` | the five workspace settings: validation (pure); the file read and written |

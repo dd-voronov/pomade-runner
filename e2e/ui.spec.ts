@@ -97,7 +97,7 @@ test.describe("the side panel", () => {
   test("the no-jobs card's New job opens the Runner tab at the job form", async ({ page }) => {
     await page.goto(harness({ surface: "panel" }));
     await app(page).getByTestId("panel-new-job").click();
-    await expect.poll(() => page.evaluate(() => window.fakeHost.openedTabs)).toEqual([{ kind: "app", projectId: "alpha", route: "new" }]);
+    await expect.poll(() => page.evaluate(() => window.fakeHost.openedTabs)).toEqual([{ kind: "app", projectId: "alpha", route: "new/_none" }]);
   });
 });
 
@@ -445,6 +445,8 @@ test.describe("runs", () => {
     await app(page).getByRole("button", { name: "View output" }).click();
     const key = `out:backup:${RUN}`;
     const output = outputTab(page, key);
+    /** The user clicks the Runner tab, the first of the app's tabs. */
+    const backInRunner = (): Promise<void> => page.evaluate(() => window.fakeHost.focusAppTab(window.fakeHost.appTabs[0]!.tabId));
     await expect(output.getByTestId("run-output-text")).toHaveText("copying\nrsync: connection refused");
     await expect(output.getByTestId("run-output-badge")).toContainText("Captured log ·");
     await expect(output.getByRole("button", { name: "Back to the result" })).toHaveCount(0);
@@ -462,12 +464,12 @@ test.describe("runs", () => {
     await shoot(page, "tab-run-output-missing");
     await page.evaluate(() => window.setRuns({ output: "copying\nrsync: connection refused\n", outputMissing: false }));
     // Back in the Runner tab, View output again focuses the run's tab: one tab per run.
-    await page.evaluate(() => window.fakeHost.openAppTab());
+    await backInRunner();
     await expect(card).toBeVisible();
     await app(page).getByRole("button", { name: "View output" }).click();
     await expect(output.getByTestId("run-output-text")).toBeVisible();
     expect(await tabs()).toHaveLength(2);
-    await page.evaluate(() => window.fakeHost.openAppTab());
+    await backInRunner();
     await expect(card).toBeVisible();
     await app(page).getByRole("button", { name: "Close (Esc)" }).click();
     await app(page).getByTestId("nav-jobs").click();
@@ -1389,6 +1391,50 @@ test.describe("the job form", () => {
     await expect(app(page).getByTestId("form-path")).toContainText("Apps/pomade-runner/jobs/alpha/");
   });
 
+  test("the page New job starts in the tab's project, in the Workspace in none; New job in Runner without This project, in none", async ({ page }) => {
+    const form = app(page).getByTestId("job-form");
+    const folder = form.getByRole("textbox", { name: "Folder", exact: true });
+    const project = form.getByRole("combobox", { name: "Project", exact: true });
+    await start(page, { route: "new" });
+    await expect(folder).toHaveValue("Projects/alpha");
+    await expect(project).toHaveValue("alpha");
+    await shoot(page, "t073-page-new-job");
+
+    await start(page);
+    await app(page).getByTestId("empty-new-job").click();
+    await expect(app(page).getByTestId("form-title")).toHaveText("Jobs / New job");
+    await expect(folder).toHaveValue("");
+    await expect(project).toHaveValue("");
+
+    await start(page, { route: "new", active: WORKSPACE_PROJECT_ID });
+    await expect(app(page).getByTestId("form-title")).toHaveText("Jobs / New job");
+    await expect(folder).toHaveValue("");
+    await expect(project).toHaveValue("");
+    await shoot(page, "t073-page-new-job-workspace");
+  });
+
+  test("a new job's form with something typed is there again after Pomade took the tab to another page; Cancel leaves it empty", async ({ page }) => {
+    await start(page, { route: "new" });
+    const form = app(page).getByTestId("job-form");
+    const name = form.getByRole("textbox", { name: "Name", exact: true });
+    await app(page).getByTestId("kind-script").click();
+    await name.fill("Tidy drafts");
+    const goTo = (route: string): Promise<unknown> => page.evaluate((r) => window.fakeHost.openAppTab({ route: r }), route);
+    await goTo("history");
+    await expect(app(page).getByTestId("tab-history")).toBeVisible();
+    await goTo("new");
+    await expect(name).toHaveValue("Tidy drafts");
+    await expect(app(page).getByTestId("kind-script")).toHaveAttribute("aria-checked", "true");
+    await expect(form.getByRole("textbox", { name: "Folder", exact: true })).toHaveValue("Projects/alpha");
+    await shoot(page, "t073-form-kept");
+
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(app(page).getByTestId("tab-jobs")).toBeVisible();
+    await goTo("new");
+    await expect(name).toHaveValue("");
+    await expect(app(page).getByTestId("kind-service")).toHaveAttribute("aria-checked", "true");
+  });
+
   test("validation: Save shows the checker's words on each field, the count in the Save bar, and focuses the first; a filled-in field's error shows at once", async ({ page }) => {
     await start(page);
     await writeJob(page, "alpha/dev-server.md", VALID);
@@ -1566,7 +1612,7 @@ test.describe("the job form", () => {
   });
 
   test("every field of the Service form has a working (i)", async ({ page }) => {
-    await start(page, { route: "new" });
+    await start(page, { route: "new/_none" });
     const form = app(page).getByTestId("job-form");
     await form.getByRole("button", { name: "Check a port or URL instead" }).click();
     await form.getByTestId("form-policies").getByRole("button", { name: "Change" }).click();
@@ -2886,7 +2932,7 @@ test.describe("the Script form and the schedule picker", () => {
   const NOW = new Date(2026, 10, 17, 12, 48);
   const JOBS = "Apps/pomade-runner/jobs";
 
-  async function start(page: Page, route = "new"): Promise<void> {
+  async function start(page: Page, route = "new/_none"): Promise<void> {
     await page.clock.setFixedTime(NOW);
     await page.goto(harness({ route }));
     // The stand-in scheduler first, then the mounted app.
@@ -2907,7 +2953,7 @@ test.describe("the Script form and the schedule picker", () => {
   async function newScript(page: Page, name: string): Promise<FrameLocator> {
     await page.evaluate(() => {
       window.mounted.navigate("");
-      window.mounted.navigate("new");
+      window.mounted.navigate("new/_none");
     });
     await app(page).getByTestId("kind-script").click();
     const form = app(page).getByTestId("form-script");
@@ -3436,7 +3482,7 @@ test.describe("the Script form and the schedule picker", () => {
     await start(page, "");
     await page.evaluate(() => {
       window.mounted.navigate("");
-      window.mounted.navigate("new");
+      window.mounted.navigate("new/_none");
     });
     await app(page).getByTestId("kind-service").click();
     const form = app(page).getByTestId("form-service");
@@ -3463,7 +3509,7 @@ test.describe("the Script form and the schedule picker", () => {
     await start(page, "");
     await page.evaluate(() => {
       window.mounted.navigate("");
-      window.mounted.navigate("new");
+      window.mounted.navigate("new/_none");
     });
     await app(page).getByTestId("kind-service").click();
     const form = app(page).getByTestId("form-service");
@@ -4306,7 +4352,7 @@ test.describe("the Git form (T-011)", () => {
   }
 
   test("a new git job: the operation, the workspace's repos, a project and no folder; Skip, normal priority and On failure; the file a hand-written one is", async ({ page }) => {
-    await start(page, "new");
+    await start(page, "new/_none");
     await app(page).getByTestId("kind-git").click();
     const form = app(page).getByTestId("form-git");
     await expect(form.getByRole("region")).toHaveText([/^Kind/, /^Trigger/, /^Git/, /^Policies/]);
@@ -4352,7 +4398,7 @@ test.describe("the Git form (T-011)", () => {
   });
 
   test("every field of the Git form has a working (i): the kind, the operation, the repos, the project and each policy with its kind's default", async ({ page }) => {
-    await start(page, "new");
+    await start(page, "new/_none");
     await app(page).getByTestId("kind-git").click();
     await expect(app(page).getByTestId("form-git")).toBeVisible();
     const form = app(page).getByTestId("job-form");
@@ -4636,7 +4682,7 @@ test.describe("agent jobs", () => {
   }
 
   test("the form makes an agent job: the roster's agents, the projects connected to the agent grouped in the folder picker, its modes, the Full-autonomy warning, the prompt as the body", async ({ page }) => {
-    await start(page, { route: "new" });
+    await start(page, { route: "new/_none" });
     await app(page).getByTestId("kind-agent").click();
     const form = app(page).getByTestId("form-agent");
     await form.getByRole("textbox", { name: "Name", exact: true }).fill("Morning summary");

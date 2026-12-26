@@ -5,7 +5,7 @@
 // error shows on its field. Editing follows the file on disk: what the person left alone takes the
 // file's values, what they set stays.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { ProjectListResult } from "pomade-kit/protocol";
 import type { HostClient } from "pomade-kit/sdk";
 
@@ -91,6 +91,7 @@ export function JobForm({
   jobs,
   serviceRunning,
   openedProjects,
+  newJobDraft,
   open,
 }: {
   host: HostClient;
@@ -100,6 +101,9 @@ export function JobForm({
   serviceRunning: boolean;
   /** The projects opened since Pomade started (ids): a new first-open service of one starts at once. */
   openedProjects: ReadonlySet<string>;
+  /** A new job's form with something set in it, kept by the tab while it shows another page; `null` for
+   *  none. Leaving the form by its own buttons, or creating the job, empties it. */
+  newJobDraft: RefObject<FormState | null>;
   /** Navigates the tab to a route. */
   open: (route: string) => void;
 }): React.JSX.Element {
@@ -126,7 +130,7 @@ export function JobForm({
       </FormFrame>
     );
   }
-  return <FormBody key={path ?? "new"} host={host} path={path} preset={target.kind === "new" ? target.project : null} jobs={jobs} projects={projects} serviceRunning={serviceRunning} openedProjects={openedProjects} open={open} />;
+  return <FormBody key={path ?? "new"} host={host} path={path} preset={target.kind === "new" ? target.project : null} jobs={jobs} projects={projects} serviceRunning={serviceRunning} openedProjects={openedProjects} newJobDraft={newJobDraft} open={open} />;
 }
 
 /** The form's head and page around what it shows. */
@@ -156,6 +160,7 @@ function FormBody({
   projects,
   serviceRunning,
   openedProjects,
+  newJobDraft,
   open,
 }: {
   host: HostClient;
@@ -167,10 +172,11 @@ function FormBody({
   projects: ProjectChoices;
   serviceRunning: boolean;
   openedProjects: ReadonlySet<string>;
+  newJobDraft: RefObject<FormState | null>;
   open: (route: string) => void;
 }): React.JSX.Element {
   const toast = useToast();
-  const [state, setState] = useState<FormState | null>(() => (path === null ? newForm("service") : null));
+  const [state, setState] = useState<FormState | null>(() => (path === null ? (newJobDraft.current ?? newForm("service")) : null));
   /** The file's text as last read: `undefined` until read, `null` once it is gone. */
   const [file, setFile] = useState<string | null | undefined>(path === null ? null : undefined);
   const [saving, setSaving] = useState(false);
@@ -179,7 +185,13 @@ function FormBody({
   const [deleting, setDeleting] = useState(false);
   const [focusTick, setFocusTick] = useState(0);
   const form = useRef<HTMLFormElement>(null);
-  const back = (): void => open("");
+  const back = (): void => {
+    if (path === null) newJobDraft.current = null;
+    open("");
+  };
+  useEffect(() => {
+    if (path === null) newJobDraft.current = state !== null && state.touched.length > 0 ? state : null;
+  }, [path, state, newJobDraft]);
   /** Opens the file in Pomade's editor; a file that went away since the form read it is said, not thrown. */
   const openJobFile = (): void => {
     if (path === null) return;

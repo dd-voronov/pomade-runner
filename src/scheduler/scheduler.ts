@@ -14,7 +14,7 @@ import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { LaunchResult } from "pomade-kit/node";
-import { WORKSPACE_PROJECT_ID, type AttachedTabActionPayload } from "pomade-kit/protocol";
+import { WORKSPACE_PROJECT_ID, type AttachedTabActionPayload, type QuickActionRunAnswer } from "pomade-kit/protocol";
 import type { HostClient } from "pomade-kit/sdk";
 
 import { APP_ID, APP_VERSION } from "../app";
@@ -65,6 +65,7 @@ import { createNeedsYou, fileNeedsYouStore, itemAction } from "./needs-you";
 import { POMADE_STARTED, projectFiring, sessionFiring } from "./hooks";
 import { applyMove, planMove, projectMoves, type ProjectMove } from "./project-moves";
 import { projectsMemory } from "./projects";
+import { quickActionAnswer, quickActionJob, quickActionJobs } from "./quick-actions";
 import { renamedJobs } from "./renamed";
 import { readEnvironment } from "./read-environment";
 import { repoJobs } from "./git-runs";
@@ -371,6 +372,15 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
     const entry = snapshot.jobs.find((candidate) => entryId(candidate) === jobIdOf(snapshot, ref));
     if (entry?.valid === true && entry.job.kind === "service") return supervisor.start(ref);
     return runs.runNow(ref);
+  };
+
+  /** A click on a Run a job button: Run now of the job it is set to. */
+  const quickActionRun = async (id: string): Promise<QuickActionRunAnswer> => {
+    const snapshot = jobs.snapshot();
+    const current = new Set(snapshot.jobs.map(entryId));
+    const job = quickActionJob(snapshot, id, (candidate) => renamed.formerIds(candidate, current));
+    if (job === null) throw new Error(`The job "${id}" is gone: its file was deleted or renamed. Pick another job for this button in Settings.`);
+    return quickActionAnswer(job.name, await runNow(job.id));
   };
 
   /** Resolve a Needs-you item: a long-run warning is the run's, the others Needs you's own. */
@@ -684,6 +694,8 @@ export async function startScheduler(options: SchedulerOptions): Promise<StartRe
           return readOutput(going ? view.log : await findOutputLog(records, state, job, run));
         },
         runNow,
+        quickActionJobs: () => quickActionJobs(jobs.snapshot(), projects.list()),
+        quickActionRun,
         setEnabled,
         dismiss,
         missed: runs.missed,

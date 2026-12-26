@@ -476,8 +476,8 @@ export interface RunOutput {
 }
 
 /** The answer to Run now: the run it started or queued (a service: its status after Start), or why
- *  it was refused. */
-export type RunActionResult = { ok: true; run: ActiveRun } | { ok: true; service: ServiceStatus } | { ok: false; reason: string };
+ *  it was refused; `going` when that is because the job runs or is queued already. */
+export type RunActionResult = { ok: true; run: ActiveRun } | { ok: true; service: ServiceStatus } | { ok: false; reason: string; going?: "running" | "queued" };
 
 /** A job enabled or disabled. */
 export type EnableResult = { ok: true; job: string; enabled: boolean } | { ok: false; reason: string };

@@ -24,6 +24,40 @@
       "icon": "output.svg"
     }
   },
+  "tabViews": [
+    {
+      "id": "jobs",
+      "title": "Jobs",
+      "route": ""
+    },
+    {
+      "id": "history",
+      "title": "History",
+      "route": "history"
+    },
+    {
+      "id": "services",
+      "title": "Services",
+      "route": "services"
+    },
+    {
+      "id": "new-job",
+      "title": "New job",
+      "route": "new"
+    }
+  ],
+  "quickActions": [
+    {
+      "id": "run-job",
+      "title": "Run a job",
+      "action": "run",
+      "method": "quickAction.runJob",
+      "detail": {
+        "title": "Job",
+        "choices": "quickAction.jobs"
+      }
+    }
+  ],
   "skills": [
     "skills/pomade-runner-jobs"
   ],
@@ -79,7 +113,9 @@
     "settings.set",
     "environment.get",
     "jobs.forRepo",
-    "jobs.delete"
+    "jobs.delete",
+    "quickAction.jobs",
+    "quickAction.runJob"
   ],
   "calls": [
     "pomade-agents"

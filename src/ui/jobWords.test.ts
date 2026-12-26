@@ -271,11 +271,11 @@ describe("where New job starts", () => {
   const project: ProjectRef = { id: "blog", kind: "project", name: "blog", root: "Projects/blog" };
   it("is the open project while the chip is on, else a project-less form", () => {
     expect(newJobRoute(true, project)).toBe("new/blog");
-    expect(newJobRoute(false, project)).toBe("new");
-    expect(newJobRoute(true, null)).toBe("new");
+    expect(newJobRoute(false, project)).toBe("new/_none");
+    expect(newJobRoute(true, null)).toBe("new/_none");
   });
 
   it("never starts in the Workspace, which is no project", () => {
-    expect(newJobRoute(true, { id: WORKSPACE_PROJECT_ID, kind: "workspace", name: "Workspace", root: "" })).toBe("new");
+    expect(newJobRoute(true, { id: WORKSPACE_PROJECT_ID, kind: "workspace", name: "Workspace", root: "" })).toBe("new/_none");
   });
 });

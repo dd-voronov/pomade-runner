@@ -6,8 +6,18 @@
 // session's status changed — and sets the badge once Pomade is ready.
 
 import { stayConnected } from "pomade-kit/node";
-import { REPO_JOBS_METHOD, type AttachedTabActionPayload, type JsonValue, type RepoJob, type RepoJobsParams, type RepoJobsResult } from "pomade-kit/protocol";
-import { HostError, type HostClient } from "pomade-kit/sdk";
+import {
+  PLATFORM_CLIENT_ID,
+  REPO_JOBS_METHOD,
+  type AttachedTabActionPayload,
+  type JsonValue,
+  type QuickActionChoice,
+  type QuickActionRunAnswer,
+  type RepoJob,
+  type RepoJobsParams,
+  type RepoJobsResult,
+} from "pomade-kit/protocol";
+import { HostError, type ApiCaller, type HostClient } from "pomade-kit/sdk";
 
 import type { JobsSnapshot, ProjectRecord } from "../jobs/model";
 import { APP_ID } from "../app";
@@ -38,6 +48,8 @@ import {
   JOBS_CHANGED_EVENT,
   JOBS_LIST_METHOD,
   MISSED_METHOD,
+  QUICK_ACTION_JOBS_METHOD,
+  QUICK_ACTION_RUN_METHOD,
   RESUME_METHOD,
   RUN_GET_METHOD,
   SESSION_END_METHOD,
@@ -117,6 +129,10 @@ export interface RunnerOffer {
   sessionEnd(job: string, run: string): Promise<RunRecord | null>;
   /** Run now. */
   runNow(job: string): Promise<RunActionResult>;
+  /** The jobs the quick action Run a job can be set to. */
+  quickActionJobs(): QuickActionChoice[];
+  /** Run now from a quick action, by the job's id: what happened in words; a refusal is thrown in words. */
+  quickActionRun(job: string): Promise<QuickActionRunAnswer>;
   /** Enable or Disable a job. */
   setEnabled(job: string, enabled: boolean): Promise<EnableResult>;
   /** Resolve a Needs-you item. */
@@ -195,6 +211,14 @@ function own(method: string, handle: (params: JsonValue) => Promise<unknown> | u
   };
 }
 
+/** A quick action's handler: for Pomade itself only. */
+function forPomade(method: string, handle: (params: JsonValue) => Promise<unknown> | unknown) {
+  return async (params: JsonValue, { from, client }: ApiCaller): Promise<JsonValue> => {
+    if (from !== PLATFORM_CLIENT_ID || client !== "pomade") throw new HostError("capability-denied", `${method} is for Pomade itself`);
+    return asJson(await handle(params));
+  };
+}
+
 /** A Start, Stop or Restart handler: for Runner's own frames, with `{ job }`. */
 function serviceHandler(offer: RunnerOffer, verb: ServiceVerb) {
   const method = SERVICE_METHODS[verb];
@@ -231,7 +255,7 @@ function historyParams(params: JsonValue): { job: string | null; before: string 
 
 /**
  * On a new connection: serve Runner's API — the jobs, the git jobs that target a repo (to Pomade),
- * the services and their Start, Stop and Restart, the runs, the history, Run now, Enable / Disable, Needs you and a missed run's choice,
+ * the services and their Start, Stop and Restart, the runs, the history, Run now, the quick action Run a job (to Pomade), Enable / Disable, Needs you and a missed run's choice,
  * Stop on a run, the switch, Resume on a job the loop guard paused, the settings — follow the projects, hear tab actions,
  * `pomade.ready`, `project.opened`, `project.changed` and `project.created`, the Agents app's `session.closed` and
  * `session.statusChanged` — a payload that is not the contract's is logged and ignored — and announce the jobs, the services, the runs and the settings: a frame that
@@ -296,6 +320,11 @@ export async function offerRunner(host: HostClient, offer: RunnerOffer): Promise
       [RUN_NOW_METHOD]: own(RUN_NOW_METHOD, (params) => {
         const takes = "{ job: <a job's id or name> }";
         return offer.runNow(text(RUN_NOW_METHOD, paramsOf(RUN_NOW_METHOD, params, takes), "job", takes));
+      }),
+      [QUICK_ACTION_JOBS_METHOD]: forPomade(QUICK_ACTION_JOBS_METHOD, () => offer.quickActionJobs()),
+      [QUICK_ACTION_RUN_METHOD]: forPomade(QUICK_ACTION_RUN_METHOD, (params) => {
+        const takes = "{ projectId: <the project in front>, detail: <a job's id> }";
+        return offer.quickActionRun(text(QUICK_ACTION_RUN_METHOD, paramsOf(QUICK_ACTION_RUN_METHOD, params, takes), "detail", takes));
       }),
       [SET_ENABLED_METHOD]: own(SET_ENABLED_METHOD, (params) => {
         const takes = "{ job: <a job's id or name>, enabled: true | false }";

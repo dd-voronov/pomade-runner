@@ -7,7 +7,7 @@ import { APP_ID, STRIP_ICON } from "./app";
 import type { HostClient } from "pomade-kit/sdk";
 
 import { offerRunner, type RunnerOffer } from "./integrations/pomade";
-import { OUTPUT_TAB_KIND } from "./integrations/runner-api";
+import { NEW_JOB_PAGE, OUTPUT_TAB_KIND, parseRoute, QUICK_ACTION_JOBS_METHOD, QUICK_ACTION_RUN_METHOD } from "./integrations/runner-api";
 
 describe("manifest.json", () => {
   it("is a valid Pomade manifest", () => {
@@ -24,6 +24,22 @@ describe("manifest.json", () => {
     expect(tabKinds).toEqual({ [OUTPUT_TAB_KIND]: { title: "Output", icon: "output.svg" } });
     expect(backend).toMatchObject({ entry: "backend/scheduler.mjs", mode: "always-on", restartOnUpdate: true });
     expect(commands).toEqual([expect.objectContaining({ name: APP_ID, entry: "cli/pomade-runner.mjs" })]);
+  });
+
+  it("names the pages of its tab, each a view of its own, and the quick action Run a job", () => {
+    const result = parseManifest(manifest);
+    if (!result.ok) throw new Error(result.message);
+    const { tabViews = [], quickActions } = result.manifest;
+    expect(tabViews.map(({ title, route }) => ({ title, view: parseRoute(route).view }))).toEqual([
+      { title: "Jobs", view: "jobs" },
+      { title: "History", view: "history" },
+      { title: "Services", view: "services" },
+      { title: "New job", view: "new" },
+    ]);
+    expect(tabViews.at(-1)?.route).toBe(NEW_JOB_PAGE);
+    // None has a tab of its own.
+    expect(tabViews.filter((view) => view.tab !== undefined)).toEqual([]);
+    expect(quickActions).toEqual([{ id: "run-job", title: "Run a job", action: "run", method: QUICK_ACTION_RUN_METHOD, detail: { title: "Job", choices: QUICK_ACTION_JOBS_METHOD } }]);
   });
 
   it("carries the package's version", () => {

@@ -1554,8 +1554,8 @@ export function createRuns(options: RunsOptions): Runs {
     if (!job.enabled) return { ok: false, reason: `"${job.name}" is disabled in its file; enable it first` };
     if (!sessions.followed()) return { ok: false, reason: "the keeper is not connected" };
     const going = active.filter((run) => run.job === job.id && run.state !== "missed-waiting");
-    if (job.overlap === "skip" && going.length > 0) return { ok: false, reason: `"${job.name}" is running, and its overlap is skip` };
-    if (job.overlap === "queue" && going.some((run) => run.state === "queued")) return { ok: false, reason: `"${job.name}" has a run queued already` };
+    if (job.overlap === "skip" && going.length > 0) return { ok: false, reason: `"${job.name}" is running, and its overlap is skip`, going: going.some((run) => run.state === "running") ? "running" : "queued" };
+    if (job.overlap === "queue" && going.some((run) => run.state === "queued")) return { ok: false, reason: `"${job.name}" has a run queued already`, going: "queued" };
     log(`job ${job.id}: Run now`);
     const run = await fire(job, "manual", now());
     await advance();
@@ -1696,7 +1696,7 @@ export function createRuns(options: RunsOptions): Runs {
             active.push(waiting);
             save();
             options.onChange();
-            return result;
+            return { ok: false, reason: result.reason };
           }
         }
       }),

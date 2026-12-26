@@ -476,7 +476,7 @@ describe("runs", () => {
       const result = await runs.runNow("BACKUP");
       expect(result).toMatchObject({ ok: true, run: { job: "backup", trigger: "manual", state: "running", dueAt: now.getTime() } });
       expect(sessions.spawned[0]?.command.env).toMatchObject({ POMADE_TRIGGER: "manual" });
-      expect(await runs.runNow("backup")).toEqual({ ok: false, reason: '"Backup" is running, and its overlap is skip' });
+      expect(await runs.runNow("backup")).toEqual({ ok: false, reason: '"Backup" is running, and its overlap is skip', going: "running" });
       expect(lines).toContain("job backup: Run now");
     });
 
@@ -485,7 +485,7 @@ describe("runs", () => {
       load();
       await runs.runNow("q");
       expect(await runs.runNow("q")).toMatchObject({ ok: true, run: { state: "queued" } });
-      expect(await runs.runNow("q")).toEqual({ ok: false, reason: '"Q" has a run queued already' });
+      expect(await runs.runNow("q")).toEqual({ ok: false, reason: '"Q" has a run queued already', going: "queued" });
     });
 
     it("a manual job never runs by itself, has no next run, and runs on Run now — its end fires the jobs that follow it", async () => {

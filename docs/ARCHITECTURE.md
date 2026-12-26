@@ -129,7 +129,11 @@ Its full interfaces are in [`modules/integrations.md`](modules/integrations.md).
 - **What Runner offers.** Through the broker, to its own frames:
   - `jobs.*`, `services.*`, `runs.*`, `history.*`, `needsYou.dismiss`, `settings.*` and
     `environment.get`;
-  - to any caller, `jobs.forRepo`, which Pomade's Git panel asks.
+  - to any caller, `jobs.forRepo`, which Pomade's Git panel asks;
+  - to Pomade itself, `quickAction.jobs` and `quickAction.runJob`: the quick action **Run a job**, a
+    button in Pomade's icon strip that runs one job.
+
+  Its manifest names the tab's pages Pomade can open: Jobs, History, Services and New job.
 
   On the platform bus, `run.started` and `run.finished` for every run that started, and `run.waiting`
   for agent runs: when a wait for the person begins, turns into another kind or ends with the run going

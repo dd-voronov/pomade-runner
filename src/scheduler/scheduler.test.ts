@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { createFakeHost, type FakeHost } from "pomade-kit/fake-host";
 import type { LaunchResult } from "pomade-kit/node";
 import { connect, type HostClient } from "pomade-kit/sdk";
-import { checkRepoJobs, REPO_JOBS_APP_ID, REPO_JOBS_METHOD, type JsonValue, type NoticeParams, type RepoJobsParams, type Surface } from "pomade-kit/protocol";
+import { checkQuickActionChoices, checkRepoJobs, quickActionRunParams, REPO_JOBS_APP_ID, REPO_JOBS_METHOD, type JsonValue, type NoticeParams, type RepoJobsParams, type Surface } from "pomade-kit/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import manifest from "../../app/manifest.json" with { type: "json" };
@@ -20,6 +20,8 @@ import {
   JOBS_CHANGED_EVENT,
   JOBS_LIST_METHOD,
   MISSED_METHOD,
+  QUICK_ACTION_JOBS_METHOD,
+  QUICK_ACTION_RUN_METHOD,
   RESUME_METHOD,
   RUN_FINISHED_EVENT,
   RUN_GET_METHOD,
@@ -557,7 +559,7 @@ describe("scheduler and the job files", () => {
     expect(sessions.stopped).toEqual([{ id: "svc:web", reason: "stopped-by-you" }]);
     expect(await ui.apps.call("pomade-runner", SERVICE_METHODS.restart, { job: "web" })).toMatchObject({ ok: true, service: { job: "web" } });
     expect(sessions.restarted.map((restarted) => restarted.job)).toEqual(["web"]);
-    expect(await ui.apps.call("pomade-runner", SERVICE_METHODS.start, { job: "web" })).toEqual({ ok: false, reason: '"Web" is running' });
+    expect(await ui.apps.call("pomade-runner", SERVICE_METHODS.start, { job: "web" })).toEqual({ ok: false, reason: '"Web" is running', going: "running" });
     await expect(ui.apps.call("pomade-runner", SERVICE_METHODS.start, { name: "web" })).rejects.toMatchObject({ code: "invalid-params" });
   });
 
@@ -697,6 +699,54 @@ describe("scheduler and runs", () => {
     await vi.waitFor(() => expect(fake.badges).toEqual({}));
     expect(await ui.apps.call("pomade-runner", DISMISS_METHOD, { id: "run-failed:backup" })).toEqual({ resolved: false });
     expect(lines).toContain('notice "Backup failed": posted');
+  });
+
+  it("the quick action Run a job: Pomade reads the jobs and runs one by its id — a script or a service — hears what happened in words, and nobody else may ask", async () => {
+    await writeFile(join(jobs, "web.md"), "---\nkind: service\nname: Web\nfolder: .\ncommand: ./web.sh\n---\n");
+    await writeFile(join(jobs, "off.md"), "---\nkind: script\nname: Off\nfolder: .\ncommand: ./x.sh\nenabled: false\nhook: { event: project-created }\n---\n");
+    await writeFile(join(jobs, "other.md"), "---\nkind: script\nname: Gone\nfolder: .\ncommand: ./x.sh\nhook: { event: project-created }\n---\n");
+    await start();
+    fake.ready();
+    await vi.waitFor(() => expect(lines).toContain("Pomade started"));
+    const click = (job: string): Promise<JsonValue> => fake.callApi(QUICK_ACTION_RUN_METHOD, quickActionRunParams("alpha", job));
+
+    const choices = await fake.callApi(QUICK_ACTION_JOBS_METHOD, {});
+    expect(checkQuickActionChoices(choices)).toEqual({ ok: true, choices });
+    expect(choices).toEqual([
+      { value: "backup", label: "Backup" },
+      { value: "other", label: "Gone" },
+      { value: "off", label: "Off" },
+      { value: "web", label: "Web" },
+    ]);
+
+    // As Run now does: the switch never holds it, and the run shows as any run's.
+    await ui.apps.call("pomade-runner", SWITCH_METHOD, { position: "pause-all" });
+    expect(await click("backup")).toEqual({ message: "Backup started" });
+    expect(await ui.apps.call("pomade-runner", RUNS_LIST_METHOD)).toMatchObject({ active: [{ job: "backup", trigger: "manual", state: "running" }] });
+    expect(await click("backup")).toEqual({ message: "Backup is already running" });
+
+    // A service starts, unless it runs.
+    await vi.waitFor(() => expect(sessions.spawned.map((spawned) => spawned.job)).toContain("web"));
+    expect(await click("web")).toEqual({ message: "Web is already running" });
+    await ui.apps.call("pomade-runner", SERVICE_METHODS.stop, { job: "web" });
+    sessions.stoppedEnds("svc:web");
+    await vi.waitFor(async () => expect(await click("web")).toEqual({ message: "Web started" }));
+
+    await expect(click("off")).rejects.toThrow('Could not run Off: "Off" is disabled in its file; enable it first');
+    // Gone, though another job has its id as its name: nothing runs.
+    const spawned = sessions.spawned.length;
+    await expect(click("gone")).rejects.toThrow('The job "gone" is gone: its file was deleted or renamed. Pick another job for this button in Settings.');
+    expect(sessions.spawned).toHaveLength(spawned);
+    await expect(fake.callApi(QUICK_ACTION_RUN_METHOD, quickActionRunParams("alpha"))).rejects.toMatchObject({ code: "invalid-params" });
+
+    for (const [method, params] of [
+      [QUICK_ACTION_JOBS_METHOD, {}],
+      [QUICK_ACTION_RUN_METHOD, quickActionRunParams("alpha", "backup")],
+    ] as const) {
+      await expect(ui.apps.call("pomade-runner", method, params)).rejects.toMatchObject({ code: "capability-denied" });
+      await expect(fake.callApi(method, params, { from: "pomade-agents" })).rejects.toMatchObject({ code: "capability-denied" });
+      await expect(fake.callApi(method, params, { client: null })).rejects.toMatchObject({ code: "capability-denied" });
+    }
   });
 
   it("refuses bad params and other apps' calls", async () => {
@@ -1406,6 +1456,8 @@ describe("scheduler and Pomade's hooks", () => {
     expect(await ui.apps.call("pomade-runner", HISTORY_LIST_METHOD, { job: "alpha-2/nightly" })).toMatchObject({ records: [{ job: "alpha/nightly", state: "done" }] });
     expect(await ui.apps.call("pomade-runner", RUNS_LIST_METHOD)).toMatchObject({ jobs: expect.arrayContaining([expect.objectContaining({ job: "alpha-2/nightly", last: expect.objectContaining({ state: "done" }) as unknown })]) as unknown });
     expect(await readFile(join(workspace, "Apps/pomade-runner/records/renamed.json"), "utf8")).toBe(`${JSON.stringify({ renamed: { "alpha/nightly": "alpha-2/nightly", "alpha/web": "alpha-2/web" } }, null, 2)}\n`);
+    // A Run a job button set to it before the move still runs it.
+    expect(await fake.callApi(QUICK_ACTION_RUN_METHOD, quickActionRunParams("alpha", "alpha/nightly"))).toEqual({ message: "Nightly started" });
     // And it still fires: bound to the project by its id.
     fake.emitEvent("project.created", { id: "gamma", kind: "project", name: "Gamma", root: "Projects/gamma" });
     // (Its run then waits for the warm-up: the moved service is starting again.)

@@ -247,8 +247,10 @@ Detail of the [`ui`](ui.md) module: its surfaces. The summary is in
 line opens) · `history` · `history/missed` History with **Skipped & missed** on (what the count
 under the switch opens; `HISTORY_MISSED_ROUTE`) · `services` · `settings` · `run/<encoded job id>/<run id>` a run's result
 card, a dialog over History (what a run's notice opens) · `output/<encoded job id>/<run id>` its
-full output — the route of the run's output tab (below) · `new` the job form for a new job (what
-**New job** opens; `newRoute`), `new/<encoded project id>` for one that starts in that project · `edit/<encoded job id>` the job form editing a job (`editRoute`).
+full output — the route of the run's output tab (below) · `new` the job form for a new job
+that starts in the tab's own project, none in the Workspace (the manifest's page New job; `NEW_JOB_PAGE`),
+`new/<encoded project id>` for one that starts in that project and `new/_none` for one that starts in none (what
+**New job** opens; `newRoute`) · `edit/<encoded job id>` the job form editing a job (`editRoute`).
 An unknown route is Jobs. The tab follows Pomade's `route.changed`, and tells Pomade each route it
 goes to by itself — a view picked, a card closed — with `tabs.setRoute`, so a reload opens there and
 the same notice clicked again opens its card again.

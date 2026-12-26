@@ -867,7 +867,7 @@ export function createSupervisor(options: SupervisorOptions): Supervisor {
     if (!service.enabled) return { ok: false, reason: `"${service.name}" is disabled in its file; enable it first` };
     const entry = entries().find((candidate) => candidate.job === service.id);
     if (entry === undefined) return { ok: false, reason: `no service "${ref}"` };
-    if (live(entry.session) !== null) return { ok: false, reason: `"${service.name}" is running` };
+    if (live(entry.session) !== null) return { ok: false, reason: `"${service.name}" is running`, going: "running" };
     if (!pomadeLets(service)) return { ok: false, reason: `"${service.name}" ${pomadeRefusal()}` };
     const record = recordOf(service.id);
     const started = await spawn(entry, service, workspace, record);

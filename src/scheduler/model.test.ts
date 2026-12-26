@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { APP_TAB_KEY_RE, type GitRunOutput, type GitRunStep } from "pomade-kit/protocol";
 
-import { editRoute, jobsRoute, newRoute, outputRoute, outputTab, outputTabKey, parseRoute, runRoute } from "../integrations/runner-api";
+import { editRoute, jobsRoute, NEW_JOB_PAGE, newRoute, outputRoute, outputTab, outputTabKey, parseRoute, runRoute } from "../integrations/runner-api";
 import { MAX_ENCODED_JOB_ID } from "../keeper/ids";
 import { chainEvent, clockTime, dayTime, durationWords, heldRowWords, hookCauseWords, isActiveRun, isHistoryPage, isMissedChoiceResult, isRunsReport, otherMissedRuns, parseRunRecord, pulledWords, runTriggerWords, runWords, type ActiveRun, type RunRecord } from "./model";
 
@@ -182,11 +182,16 @@ describe("routes", () => {
   });
 
   it("name the job form: a new job, or a job by its id, and read back", () => {
-    expect(newRoute()).toBe("new");
+    expect(newRoute()).toBe("new/_none");
     expect(parseRoute(newRoute())).toEqual({ view: "new", project: null });
     expect(newRoute("blog")).toBe("new/blog");
     expect(parseRoute(newRoute("blog"))).toEqual({ view: "new", project: "blog" });
     expect(parseRoute(newRoute("Café"))).toEqual({ view: "new", project: "Café" });
+    // The page New job starts in the tab's project; New job in Runner, where it says.
+    expect(parseRoute(NEW_JOB_PAGE, "blog")).toEqual({ view: "new", project: "blog" });
+    expect(parseRoute(NEW_JOB_PAGE)).toEqual({ view: "new", project: null });
+    expect(parseRoute(newRoute(), "blog")).toEqual({ view: "new", project: null });
+    expect(parseRoute(newRoute("shop"), "blog")).toEqual({ view: "new", project: "shop" });
     expect(editRoute("blog/dev-server")).toBe("edit/blog.dev-server");
     expect(parseRoute(editRoute("blog/dev-server"))).toEqual({ view: "edit", job: "blog/dev-server" });
     expect(parseRoute(editRoute("Café"))).toEqual({ view: "edit", job: "Café" });

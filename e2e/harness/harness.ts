@@ -5,14 +5,14 @@
 // `?hostApi=<n>` makes the host speak another Host API version, so the handshake is refused;
 // `?scheduler=none` leaves out the stand-in scheduler that serves Runner's API; `?projects=prototype`
 // gives Pomade the prototype's projects and groups, `?projects=<json>` other projects
-// (`[{ id, name, root }]`), `?active=<id>` the one open, and `?repos=…` more git repos (below). The fake host is
+// (`[{ id, name, root }]`), `?active=<id>` the one open (`__workspace__`: the Workspace project), and `?repos=…` more git repos (below). The fake host is
 // on `window.fakeHost` for the specs to read what the app did and to write job files, the mounted
 // frame on `window.mounted` to navigate it. A tab is one of the app's tabs in the fake tab strip;
 // each keyed tab the app opens gets a frame of its own, shown while that tab is focused. Frames are
 // `iframe[data-frame]`: `main` for the one opened, the key for a keyed tab's.
 
 import { createFakeHost, mountApp, type MountedApp } from "pomade-kit/fake-host";
-import { CHANNEL } from "pomade-kit/protocol";
+import { CHANNEL, WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
 
 import manifest from "../../app/manifest.json" with { type: "json" };
 import { STRIP_ICON } from "../../src/app";
@@ -66,7 +66,7 @@ const fakeHost = createFakeHost({
   manifest,
   pomadeVersion: "0.0.0-e2e",
   ...hostProjects,
-  activeProject: query.get("active") ?? "alpha",
+  activeProject: query.get("active") === WORKSPACE_PROJECT_ID ? null : (query.get("active") ?? "alpha"),
   git: hostRepos,
   ...(hostApi === null ? {} : { hostApi: Number(hostApi) }),
   apps: agentsStandIn(query.get("agents")),

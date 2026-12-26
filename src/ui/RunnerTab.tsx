@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { WORKSPACE_PROJECT_ID } from "pomade-kit/protocol";
 import type { HostClient } from "pomade-kit/sdk";
 
 import { APP_NAME, APP_VERSION } from "../app";
 import { parseRoute, type RunnerRoute } from "../integrations/runner-api";
 import { JobForm } from "./form/JobForm";
+import type { FormState } from "./form/state";
 import { HistoryView } from "./HistoryView";
 import { newJobRoute } from "./jobWords";
 import { JobsView } from "./JobsView";
@@ -38,8 +40,11 @@ export function RunnerTab({ host }: { host: HostClient }): React.JSX.Element {
   const [thisProject, setThisProject] = useState(false);
   // So is History's "Service events" chip: what the person chose holds while they visit other views.
   const [serviceEvents, setServiceEvents] = useState(true);
+  // A new job's form as the person left it when Pomade took the tab to another page; New job brings it back.
+  const newJobDraft = useRef<FormState | null>(null);
   const openedProjects = useMemo(() => new Set(services.status === "ready" ? services.value.openedProjects : []), [services]);
-  const view = parseRoute(route);
+  const { project } = host.welcome;
+  const view = parseRoute(route, project.id === WORKSPACE_PROJECT_ID ? null : project.id);
   const version = (
     <span data-testid="version">
       {APP_NAME} {APP_VERSION}
@@ -70,7 +75,7 @@ export function RunnerTab({ host }: { host: HostClient }): React.JSX.Element {
   if (view.view === "new" || view.view === "edit") {
     const target = view.view === "new" ? ({ kind: "new", project: view.project } as const) : ({ kind: "edit", job: view.job } as const);
     const running = view.view === "edit" && serviceStates.some((service) => service.job === view.job && SERVICE_RUNS.includes(service.state));
-    return <JobForm host={host} target={target} jobs={jobs.value} serviceRunning={running} openedProjects={openedProjects} open={open} />;
+    return <JobForm host={host} target={target} jobs={jobs.value} serviceRunning={running} openedProjects={openedProjects} newJobDraft={newJobDraft} open={open} />;
   }
   switch (view.view) {
     case "jobs": {

@@ -561,7 +561,7 @@ describe("missed runs and load", () => {
     });
 
     it("Run now waits for a slot too", async () => {
-      expect(await runs.runNow("A")).toEqual({ ok: false, reason: '"A" is running, and its overlap is skip' });
+      expect(await runs.runNow("A")).toEqual({ ok: false, reason: '"A" is running, and its overlap is skip', going: "running" });
       files = { ...files, "d.md": script("D", "hook: { event: login }\n") };
       load();
       expect(await runs.runNow("d")).toMatchObject({ ok: true, run: { state: "queued", waits: { kind: "slot", ahead: 2 } } });
@@ -625,11 +625,11 @@ describe("missed runs and load", () => {
         await runs.setSwitch("pause-low");
         expect(held()).toEqual({ byhand: false, high: false, low: true, skip: true, wait: true });
         expect(runs.heldRuns()).toBe(0);
-        await awake("2026-11-18T17:40:30");
+        await awake("2026-11-18T17:40:30", 10_000);
         // Three low-priority jobs each held their 17:40 run; High ran it.
         expect(runs.heldRuns()).toBe(3);
         expect(spawned()).toEqual(["high scheduled"]);
-        await awake("2026-11-18T17:44:30");
+        await awake("2026-11-18T17:44:30", 10_000);
         expect(runs.heldRuns()).toBe(9);
         // A sleep while held changes nothing but the count.
         await at("2026-11-18T17:50:30");

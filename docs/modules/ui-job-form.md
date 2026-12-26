@@ -16,7 +16,9 @@ editing — **Open file** and **Delete**), the sections, and the Save bar ("Save
 **Cancel**, **Create and start** for a service that starts as it is created (`startsOnCreate` in
 `state.ts`: enabled, and On Mac startup, While Pomade is running — the form is in a running
 Pomade — or on the first open of a project in `ServicesReport`'s `openedProjects`) / **Create job** / **Save**, **Saved** while nothing changed; the toast after a
-create says "· started" on the same test). Order: kind → trigger → folder and project (agent: agent → folder → mode; git: operation →
+create says "· started" on the same test). A new job's form with something set in it is kept by the tab
+(`newJobDraft` in `RunnerTab.tsx`) while the tab shows another page, and New job brings it back; Back, Cancel,
+Create and a reload of the tab empty it. An edit form is not kept. Order: kind → trigger → folder and project (agent: agent → folder → mode; git: operation →
 repositories → project) → policies; the
 policies show as one sentence, non-defaults in bold, until **Change**.
 - **Description** (every kind, under Name): the one line **Add a description (optional)**, a link

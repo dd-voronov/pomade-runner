@@ -52,6 +52,14 @@ export const RUN_OUTPUT_METHOD = "runs.output";
  *  service starts. Runner's own frames only. */
 export const RUN_NOW_METHOD = "jobs.run";
 
+/** `{}` → `QuickActionChoice[]`: the jobs the quick action Run a job can be set to (the manifest's
+ *  `quickActions`), each by its id. Pomade itself only. */
+export const QUICK_ACTION_JOBS_METHOD = "quickAction.jobs";
+
+/** `{ projectId, detail: <a job's id> }` → `QuickActionRunAnswer`: a click on a Run a job button —
+ *  Run now, answered in words once the job is started or queued. Pomade itself only. */
+export const QUICK_ACTION_RUN_METHOD = "quickAction.runJob";
+
 /** `{ job, enabled }` → `EnableResult` (`isEnableResult`): writes `enabled:` into the job's file.
  *  Runner's own frames only. */
 export const SET_ENABLED_METHOD = "jobs.setEnabled";
@@ -211,10 +219,16 @@ export function outputTab(job: string, run: string, name: string): { route: stri
   return { route: outputRoute(job, run), key: outputTabKey(job, run), title: outputTabTitle(name), kind: OUTPUT_TAB_KIND };
 }
 
-/** The job form for a new job: `new` — what "New job" opens — or `new/<encoded project id>` when
- *  the job starts in a project (the Jobs view's "This project" chip is on). */
+/** The page New job (the manifest's `tabViews`): the job form, starting in the tab's own project. */
+export const NEW_JOB_PAGE = "new";
+
+/** No id's encoding (`encodeJobId` follows `_` by two hex digits), so never a project's. */
+const NO_PROJECT = "_none";
+
+/** The job form for a new job, as New job in Runner opens it: `new/<encoded project id>` when the job
+ *  starts in a project (the Jobs view's "This project" chip is on), `new/_none` when in none. */
 export function newRoute(project: string | null = null): string {
-  return project === null ? "new" : `new/${encodeJobId(project)}`;
+  return `new/${project === null ? NO_PROJECT : encodeJobId(project)}`;
 }
 
 /** The job form editing a job: `edit/<encoded job id>`. */
@@ -222,9 +236,11 @@ export function editRoute(job: string): string {
   return `edit/${encodeJobId(job)}`;
 }
 
-/** The view a route names; an unknown route is the Jobs view. */
-export function parseRoute(route: string): RunnerRoute {
-  if (route === "new") return { view: "new", project: null };
+/** The view a route names; an unknown route is the Jobs view. `tabProject` is the project of the tab
+ *  that renders it, `null` for the Workspace: where the page New job starts. */
+export function parseRoute(route: string, tabProject: string | null = null): RunnerRoute {
+  if (route === NEW_JOB_PAGE) return { view: "new", project: tabProject };
+  if (route === newRoute()) return { view: "new", project: null };
   const starting = /^new\/([^/]+)$/.exec(route);
   const project = starting === null ? null : decodeJobId(starting[1] ?? "");
   if (project !== null) return { view: "new", project };

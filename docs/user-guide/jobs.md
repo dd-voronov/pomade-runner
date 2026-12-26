@@ -1,7 +1,7 @@
 ---
 doc: docs/user-guide/jobs.md
 audience: users
-holds: the four kinds of job, the job file (the description included), the Jobs view, creating and editing a job in the form, Enabled, Open file, Delete, policies
+holds: the four kinds of job, the job file (the description included), the Jobs view, creating and editing a job in the form, Enabled, Open file, Delete, policies, a job's button in Pomade's icon strip
 kind: reference
 ---
 
@@ -97,12 +97,17 @@ reads "N jobs", plus "· N invalid" when a file has errors. Columns:
   — its tab shows its output, the last output once it ended. A refused action reports as a toast
   ("Could not run <job>: <why>", "Could not start <service>: <why>"). A disabled row is dimmed.
 
+**From Pomade's icon strip:** in Pomade's Settings ▸ Quick actions, add Runner's **Run a job** and pick the job. The
+button runs it as `Run now` does, from any project and with Runner closed, and a short message says what happened:
+started, queued, or already running. **Open an app page** makes a button for Runner's Jobs, History, Services or New
+job page.
+
 An **invalid file** is a red row: its file name, its first error ("Invalid: line 4: …", "· N more") and
 **Open file**. `pomade-runner check` prints the same errors.
 
 ## Creating and editing a job
 
-**New job** opens the form as a full page in the tab; **Edit** opens it on an existing job. The page
+**New job** opens the form as a full page in the tab, and keeps what you set in it while the tab shows another page; **Edit** opens it on an existing job. The page
 head has a back arrow to Jobs, "Jobs / <name>", **Enabled** and — editing — **Open file** and
 **Delete**. Sections, in order:
 

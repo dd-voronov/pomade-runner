@@ -169,8 +169,9 @@ export function isServiceStatus(value: unknown): value is ServiceStatus {
   );
 }
 
-/** The answer to Start, Stop or Restart: where the service stands after it, or why it was refused. */
-export type ServiceActionResult = { ok: true; service: ServiceStatus } | { ok: false; reason: string };
+/** The answer to Start, Stop or Restart: where the service stands after it, or why it was refused;
+ *  `going` when a Start was refused because it runs already. */
+export type ServiceActionResult = { ok: true; service: ServiceStatus } | { ok: false; reason: string; going?: "running" };
 
 /** What a chain's action did to a service: `done` — with the session it started (a start or
  *  restart: the keeper's start stamp) and the one it stopped (a stop or restart), each `null` when

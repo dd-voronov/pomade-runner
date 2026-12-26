@@ -987,7 +987,7 @@ describe("service supervision", () => {
     });
 
     it("refuses what it cannot start, saying why", async () => {
-      expect(await supervisor.start("web")).toEqual({ ok: false, reason: '"Web" is running' });
+      expect(await supervisor.start("web")).toEqual({ ok: false, reason: '"Web" is running', going: "running" });
       expect(await supervisor.start("off")).toEqual({ ok: false, reason: '"Off" is disabled in its file; enable it first' });
       expect(await supervisor.restart("off")).toEqual({ ok: false, reason: '"Off" is disabled in its file; enable it first' });
       expect(await supervisor.start("job")).toEqual({ ok: false, reason: '"job" is a script job, not a service' });
