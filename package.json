@@ -1,6 +1,6 @@
 {
   "name": "pomade-runner",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Runner — the Pomade app that runs services, scripts, git operations and agents on schedules and hooks",
   "private": true,
   "license": "MIT",
@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "node-pty": "1.1.0",
-    "pomade-kit": "github:dd-voronov/pomade-kit#v0.32.0",
+    "pomade-kit": "github:dd-voronov/pomade-kit#v0.34.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "yaml": "^2.9.1"

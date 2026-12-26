@@ -23,7 +23,7 @@ full — states, rules, numbers, files, invariants, tests and limits — is on i
 
 ## Stack
 
-TypeScript (strict) everywhere, on `pomade-kit` (`github:dd-voronov/pomade-kit#v0.32.0`; the pinned
+TypeScript (strict) everywhere, on `pomade-kit` (`github:dd-voronov/pomade-kit#v0.34.0`; the pinned
 tag is in `package.json`). It is built for Pomade 0.3.9 or later (`engines.pomade` in
 `package.json`): `./install` refuses while an older Pomade runs, one updated on disk and not yet
 reopened. Met all the same — a Runner already installed — an older Pomade names no start
@@ -159,7 +159,7 @@ Its full interfaces are in [`modules/integrations.md`](modules/integrations.md).
 | Platform (`pomade:E-034`) | attached terminals: the pane, `tabs.openAttached`, `attachedTab.action`; a session's `status` in the tab's header (`pomade:T-286`) |
 | `pomade-git` (`pomade:E-042`) | git operations, structured results; a done pull's `commits` (`pomade:T-321`) |
 | Platform (`pomade:T-320`) | `git.reveal`: Open in Git on a failed repo (`git.read`) |
-| `pomade-kit` (v0.32.0) | SDK, schedule format, date phrases, agent scanners, the keeper library and attach protocol, the git runs contract |
+| `pomade-kit` (v0.34.0) | SDK, schedule format, date phrases, agent scanners, the keeper library and attach protocol, the git runs contract |
 | `pomade-agents` (`calls`) | `roster.list`, `roster.launchSpec`, `roster.projectsFor`, `sessions.lastMessage`, `sessions.find` (`src/integrations/agents.ts`); events B `session.closed` and C `session.statusChanged` (`src/integrations/agent-events.ts`, the agents' hooks) |
 
 ## Jobs
